@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build dist/index.html: a single self-contained page.
 
-Embeds the piano samples (assets/piano/*.mp3) and, optionally, one built-in song.
+Embeds the piano samples (assets/piano/*.mp3), the icons (assets/icon; PNGs made by tools/make_icons.py)
+and, optionally, one built-in song.
 
   python build.py                              # built-in song: assets/songs/moto-B2.mid
   python build.py --song assets/songs/x.mid    # different built-in song
@@ -24,8 +25,10 @@ song_b64, song_name = "", ""
 if not a.no_song:
     song_b64 = base64.b64encode(open(a.song, "rb").read()).decode()
     song_name = os.path.basename(a.song)
+b64 = lambda p: base64.b64encode(open(os.path.join(ROOT, "assets/icon", p), "rb").read()).decode()
 for k, v in {"__PIANO__": json.dumps(piano, separators=(",", ":")),
-             "__SONG_B64__": song_b64, "__SONG_NAME__": song_name}.items():
+             "__SONG_B64__": song_b64, "__SONG_NAME__": song_name,
+             "__ICON_SVG__": b64("icon.svg"), "__ICON_PNG__": b64("icon-32.png"), "__APPLE_ICON__": b64("apple-touch-180.png")}.items():
     assert t.count(k) == 1, k
     t = t.replace(k, v)
 os.makedirs(os.path.dirname(a.out), exist_ok=True)

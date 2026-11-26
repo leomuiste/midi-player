@@ -105,6 +105,12 @@ async def main():
                   d["highlighted"] and d["cleared"] and d["title"] == "dropped-4-lanes.mid" and d["rows"] == 4 and d["disabled"] == 0 and not d["nosong"], str(d))
             check("no JS errors", not errs, str(errs)); await b.close(); return
 
+        # --- icons: all three embedded data URIs decode as images of the right size ---
+        ic = await pg.evaluate("""async()=>Promise.all([...document.querySelectorAll('link[rel=icon],link[rel=apple-touch-icon]')].map(l=>new Promise(r=>{
+          const i=new Image();i.onload=()=>r([l.rel,l.type||'png',i.naturalWidth,i.naturalHeight]);i.onerror=()=>r([l.rel,l.type,0,0]);i.src=l.href})))""")
+        check("favicon (PNG 32 + SVG) and iPhone home-screen icon (180) are embedded and load",
+              len(ic) == 3 and ic[0][2] == 32 and ic[1][2] > 0 and ic[2][2] == 180 and all(x[2] == x[3] for x in ic), str(ic))  # SVG: scalable, any size
+
         # --- layout with the built-in song ---
         check("song loaded: header Open .mid visible, roll tap layer gone",
               await pg.locator("label.open").is_visible() and not await pg.locator("label.pick").is_visible())

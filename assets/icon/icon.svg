@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- "ti-ti": two beamed eighth notes on the player's accent blue -->
+  <rect width="64" height="64" rx="14" fill="#4fb3ff"/>
+  <g fill="#0b1a26">
+    <ellipse cx="19.5" cy="47" rx="8.2" ry="6.2" transform="rotate(-22 19.5 47)"/>
+    <ellipse cx="43.5" cy="42" rx="8.2" ry="6.2" transform="rotate(-22 43.5 42)"/>
+    <rect x="23.6" y="15" width="4.4" height="31"/>
+    <rect x="47.6" y="10" width="4.4" height="31"/>
+    <polygon points="23.6,13.5 52,8.5 52,17 23.6,22"/>
+  </g>
+</svg>
