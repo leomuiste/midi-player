@@ -32,7 +32,7 @@ python tests/run_matrix.py           # every engine on every device profile, wit
 python tests/stress_play.py          # press Play/Stop over and over in three windows and count page crashes (BROWSER, STRESS_SECONDS, STRESS_MODE)
 ```
 
-The tests check layout, every control, drag and drop, touch and keyboard input, and the actual sound: signal level and measured pitch of all four instruments. Playwright's WebKit (Safari's engine) has no Web Audio on Windows, so sound is tested there only on macOS and Linux; the manual **Browser tests** workflow (`.github/workflows/tests.yml`) runs the suite on macOS WebKit.
+The tests check layout, every control, drag and drop, touch and keyboard input, and the actual sound: signal level and measured pitch of all five instruments. Playwright's WebKit (Safari's engine) has no Web Audio on Windows, so sound is tested there only on macOS and Linux; the manual **Browser tests** workflow (`.github/workflows/tests.yml`) runs the suite on macOS WebKit.
 
 Pushing to `main` builds the page and deploys it to GitHub Pages (`.github/workflows/pages.yml`).
 
