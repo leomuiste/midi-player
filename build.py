@@ -29,7 +29,7 @@ b64 = lambda p: base64.b64encode(open(os.path.join(ROOT, "assets/icon", p), "rb"
 for k, v in {"__PIANO__": json.dumps(piano, separators=(",", ":")),
              "__SONG_B64__": song_b64, "__SONG_NAME__": song_name,
              "__BUILD__": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-             "__ICON_SVG__": b64("icon.svg"), "__ICON_PNG__": b64("icon-32.png"), "__APPLE_ICON__": b64("apple-touch-180.png")}.items():
+             "__ICON_SVG__": b64("icon.svg"), "__ICON_PNG__": b64("icon-32.png"), "__APPLE_ICON__": b64("apple-touch-180.png"), "__ART_PNG__": b64("art-512.png")}.items():
     assert t.count(k) == 1, k
     t = t.replace(k, v)
 os.makedirs(os.path.dirname(a.out), exist_ok=True)

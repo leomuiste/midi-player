@@ -12,6 +12,8 @@ Everything runs in the browser. Nothing is uploaded, and the page makes no netwo
 - **Move through the song:** drag the piano roll left or right with a finger or the mouse, or tap or drag the timeline (it has a round knob). Dragging during playback pauses it, and playback continues from where you let go. **Stop** stops and goes back to the start.
 - **Lanes:** the controls are on the left of the roll. **S** solos a lane, **M** mutes it, and the note button shows and plays the note the lane is singing now (or its next note). **♪ All** plays every audible lane's note; **Reset** clears solo and mute. When several lanes sing the same note at the same time, it's played once, so unisons sound clean.
 - **Tempo:** the file's original tempo is shown at the top (e.g. "96 BPM"). **−** and **+** change the tempo by 1 BPM; hold them to keep changing it (8 steps a second). Tap the number to go back to the original. The range is half to 1.5 times the original.
+- **Transpose:** the **−** and **+** under the tempo lower or raise the whole song by a semitone per tap, up to an octave either way. Tap the number to go back to the original key. The note buttons show the transposed notes.
+- **Lock screen / Now Playing:** phones show the song's file name and the player's icon in their media controls, with play, pause and the position.
 - **Also:** metronome, one-bar count-in, and synth, piano, organ and choir sounds.
 - **Help:** the **ⓘ** button (top right) explains the controls and holds the piano credit.
 - **While playing:** the screen stays on. If the sound gets interrupted (a call, locking the phone, switching apps), the player pauses where it was, and **Play** carries on from there.

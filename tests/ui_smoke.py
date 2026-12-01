@@ -147,9 +147,9 @@ async def main():
             check("no-song: controls disabled", n > 0 and await pg.evaluate('document.body.classList.contains("nosong")'), f"{n} disabled")
             await pg.screenshot(path=shot("nosong"), full_page=True)
             check("no-song: header Open .mid hidden", not await pg.locator("label.open").is_visible())
-            check("no-song: info button visible and usable, tempo buttons disabled",
+            check("no-song: info button visible and usable, tempo and transpose buttons disabled",
                   await pg.locator("#infob").is_enabled() and await pg.locator("#infob").is_visible()
-                  and await pg.evaluate('["tdn","tup","bpm"].every(id=>document.getElementById(id).disabled)'))
+                  and await pg.evaluate('["tdn","tup","bpm","trdn","trup","trv"].every(id=>document.getElementById(id).disabled)'))
             async with pg.expect_file_chooser(timeout=3000) as fc:
                 await pg.click(".roll")
             await (await fc.value).set_files({"name": "picked-2-lanes.mid", "mimeType": "audio/midi", "buffer": mk_midi(2)})
@@ -171,6 +171,14 @@ async def main():
           const i=new Image();i.onload=()=>r([l.rel,l.type||'png',i.naturalWidth,i.naturalHeight]);i.onerror=()=>r([l.rel,l.type,0,0]);i.src=l.href})))""")
         check("favicon (PNG 32 + SVG) and iPhone home-screen icon (180) are embedded and load",
               len(ic) == 3 and ic[0][2] == 32 and ic[1][2] > 0 and ic[2][2] == 180 and all(x[2] == x[3] for x in ic), str(ic))  # SVG: scalable, any size
+
+        # --- Now Playing (lock screen, iPhone Dynamic Island): song name and embedded 512 px artwork ---
+        np = await pg.evaluate("""async()=>{const m=navigator.mediaSession&&navigator.mediaSession.metadata;if(!m)return null;
+          const a=m.artwork[0],sz=await new Promise(r=>{const i=new Image();i.onload=()=>r([i.naturalWidth,i.naturalHeight]);i.onerror=()=>r([0,0]);i.src=a.src});
+          return[m.title,document.getElementById('title').textContent,m.artist,a.sizes,a.src.slice(0,22),sz]}""")
+        if np is None: print("SKIP Now Playing checks: this engine build has no Media Session")
+        else: check("Now Playing: song name, 'MIDI Player' and the embedded 512 px artwork are set",
+                    np[0] == np[1] and np[2] == "MIDI Player" and np[3] == "512x512" and np[4] == "data:image/png;base64," and np[5] == [512, 512], str(np))
 
         # --- layout with the built-in song ---
         check("song loaded: header Open .mid visible, roll tap layer gone",
@@ -357,6 +365,7 @@ async def main():
         by_ = await pg.evaluate("(()=>{const c=about.querySelector('.credit');return[c.nextElementSibling&&c.nextElementSibling.textContent,!c.nextElementSibling.nextElementSibling]})()")
         check("info window ends with the 'Made by' line right after the piano credit",
               by_ == ["Made by Leo Muiste with some help from Claude Code.", True], str(by_))
+        check("info window explains Transpose", "Transpose" in hs[0], str(hs[0]))
         check("info window: no Play/Stop, Metronome or Sound titles, not iPhone-specific",
               not any(h in hs[0] for h in ("Play and Stop", "Metronome and Count-in", "Sound")) and not hs[1], str(hs))
         await pg.screenshot(path=shot("info"))
@@ -390,8 +399,9 @@ async def main():
         await pg.mouse.up()
         steps = mid[0] - orig  # expected: 1 at press + 1 at 450 ms + every 125 ms after = 14 in 2 s
         check("hold + repeats at 8 per second", 12 <= steps <= 15, f"{steps} steps in 2.0 s")
+        rel = await pg.evaluate("[bpm,speed,song.bpm]")
         check("while held, only the number changes; speed applies on release",
-              mid[1] == 1 and abs(await pg.evaluate("speed") - mid[0] / await pg.evaluate("song.bpm")) < 1e-9)
+              mid[1] == 1 and abs(rel[1] - rel[0] / rel[2]) < 1e-9, f"held {mid}, released {rel}")
         await pg.click("#bpm")
         check("tapping the number resets to the original tempo", await pg.evaluate("[bpm,speed]") == [orig, 1])
         await pg.evaluate("bpm=Math.floor(song.bpm*1.5);tempoLabel()"); await pg.click("#tup")
@@ -399,9 +409,42 @@ async def main():
         check("tempo stops at half and 1.5 times the original", await pg.evaluate("bpm===Math.ceil(song.bpm*0.5)"))
         await pg.click("#bpm")
 
+        # --- transpose: − [semitones] + under the tempo; moves what is played and the note names; tap the number to reset ---
+        tg = await pg.evaluate("""()=>{const r=id=>document.getElementById(id).getBoundingClientRect(),d=r('trdn'),b=r('trv'),u=r('trup'),t=r('bpm'),mid=document.documentElement.clientWidth/2;
+          return[(b.left+b.right)/2-mid,(mid-d.left)-(u.right-mid),b.top-t.bottom,document.getElementById('trv').textContent,tr]}""")
+        check("transpose row: right under the tempo row, centred the same way, starts at 0",
+              abs(tg[0]) < 1 and abs(tg[1]) < 1 and 0 < tg[2] < 30 and tg[3:] == ["0semitones", 0], str(tg))
+        await pg.evaluate("()=>{offset=0;draw();window.trCalls=[];window.trVoice=voice;voice=(n,t0,t1,out)=>{trCalls.push(n.n);trVoice(n,t0,t1,out)}}")
+        n0 = await pg.evaluate("nextNote(laneChans()[0],0).n")
+        await pg.click("#trup"); await pg.click("#trup")
+        t2 = await pg.evaluate("[tr,document.getElementById('trv').textContent,document.querySelector('.lane .pt').textContent]")
+        SH, FL = "C C♯ D D♯ E F F♯ G G♯ A A♯ B".split(), "C D♭ D E♭ E F G♭ G A♭ A B♭ B".split()
+        want = {x[(n0 + 2) % 12] + str((n0 + 2) // 12 - 1) for x in (SH, FL)}
+        check("two taps on + give +2 semitones; the note button shows the note two semitones up", t2[:2] == [2, "+2semitones"] and t2[2] in want, f"{t2}, file note {n0}")
+        await pg.click(".lane .pt"); await pg.wait_for_timeout(100)
+        tp1 = await pg.evaluate("trCalls.slice()")
+        await pg.evaluate("trCalls.length=0"); await pg.click("#play"); await pg.wait_for_timeout(500)
+        tp2 = await pg.evaluate("[trCalls.slice(),song.groups.map(g=>g.n),navigator.mediaSession?navigator.mediaSession.playbackState:null]")
+        await pg.click("#trdn"); await pg.wait_for_timeout(300)  # while playing: playback restarts in the new key
+        tp3 = await pg.evaluate("[tr,playing,trCalls[trCalls.length-1]]")
+        await pg.click("#play"); await pg.wait_for_timeout(100)
+        check("transposed: the note button and the song play two semitones up", tp1 == [n0 + 2] and len(tp2[0]) > 0 and all(x - 2 in tp2[1] for x in tp2[0]), f"{tp1}, {tp2[0][:6]}")
+        check("changing it while playing keeps playing, in the new key", tp3[0] == 1 and tp3[1] and tp3[2] - 1 in tp2[1], str(tp3))
+        if tp2[2] is not None:
+            check("Now Playing: state follows Play and Pause", tp2[2] == "playing" and await pg.evaluate("navigator.mediaSession.playbackState") == "paused", tp2[2])
+        await pg.click("#trv")
+        check("tapping the number goes back to the original key", await pg.evaluate("[tr,document.getElementById('trv').textContent,document.querySelector('.lane .pt').textContent===noteName(nextNote(laneChans()[0],pos()).n)]") == [0, "0semitones", True])
+        lim = await pg.evaluate("""()=>{const b=document.getElementById('trv'),r=[];for(const[v,id]of[[12,'trup'],[-12,'trdn']]){tr=v;trLabel();document.getElementById(id).click();r.push([tr,b.textContent,b.scrollWidth<=b.clientWidth])}
+          tr=-1;trLabel();r.push(b.textContent);const sf=song.sf;song.sf=0;r.push([1,2,-2,5,7].map(v=>{tr=v;return useFlats()}));song.sf=sf;tr=0;trLabel();draw();voice=trVoice;return r}""")
+        check("transpose stops at an octave up and down, the text fits; −1 reads 'semitone'",
+              lim[0] == [12, "+12semitones", True] and lim[1] == [-12, "−12semitones", True] and lim[2] == "−1semitone", str(lim[:3]))
+        check("note names follow the transposed key (from C: +1 flats, +2 sharps, −2 flats, +5 flats, +7 sharps)", lim[3] == [True, False, True, True, False], str(lim[3]))
+        await pg.click("#trup")
+
         # --- unison: the same pitch starting together in several lanes plays as ONE voice ---
         await pg.evaluate(f"""()=>{{load(({MK_MIDI})(4,true),'unison-4.mid');window.calls=[];window.origVoice=voice;
           voice=(n,t0,t1,out)=>{{calls.push([n.n,+t0.toFixed(3),out]);origVoice(n,t0,t1,out)}}}}""")
+        check("opening another song resets the transposition", await pg.evaluate("[tr,document.getElementById('trv').textContent]") == [0, "0semitones"])
         await pg.click("#play"); await pg.wait_for_timeout(1300)
         u = await pg.evaluate("""()=>{const keys=calls.map(c=>c[0]+'@'+c[1]);
           return{calls:calls.length,unique:new Set(keys).size,groups:song.groups.length,notes:song.notes.length,
@@ -433,6 +476,16 @@ async def main():
                       "; ".join("no note found" if m is None else f"measured {m[0]:.1f} Hz, expected {m[1]:.1f} Hz, RMS {m[2]:.3f}" for m in seen)
                       + (f"  ({len(seen)} readings)" if len(seen) > 1 else ""))
             await pg.select_option("#inst", "synth")
+            await pg.click("#trup"); await pg.click("#trup"); await pg.evaluate("offset=0"); await pg.click("#play")
+            seen = []
+            for _ in range(3):
+                m = await pg.evaluate(PITCH); seen.append(m)
+                ok = m is not None and abs(m[0] - m[1] * 2 ** (2 / 12)) / m[1] < 0.02
+                if ok: break
+                await pg.wait_for_timeout(400)
+            await pg.click("#stop"); await pg.wait_for_timeout(250)
+            check("sound: transposed +2, the output is two semitones above the file's note", ok,
+                  "; ".join("no note found" if m is None else f"measured {m[0]:.1f} Hz, file note {m[1]:.1f} Hz, +2 = {m[1] * 2 ** (2 / 12):.1f} Hz" for m in seen))
             await pg.evaluate(f"load(({MK_MIDI})(4,true),'unison-4.mid')")
 
         # --- timeline: knob, tap and drag (paused and playing), larger touch target ---

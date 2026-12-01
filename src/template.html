@@ -66,8 +66,10 @@ body:not(.nosong) .roll canvas{cursor:grab}
 /* tempo: − [BPM] + ; tap = ±1, hold = repeat */
 .tempo button.st{flex:none;width:56px;padding:9px 0;font-size:24px;line-height:1;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
 .tsel{flex:1;display:flex;justify-content:center;gap:6px}
-#bpm{flex:none;width:104px;padding:9px 0;font-size:20px;font-variant-numeric:tabular-nums;background:none}
-#bpm small{font-size:12px;font-weight:500;color:var(--mut);margin-left:4px}
+#bpm,#trv{flex:none;width:104px;padding:9px 0;font-size:20px;font-variant-numeric:tabular-nums;background:none}
+#bpm small,#trv small{font-size:12px;font-weight:500;color:var(--mut);margin-left:4px}
+/* transpose: − [semitones] + ; same shape as the tempo row, right under it */
+.row.trp{margin-top:8px}
 /* info window */
 dialog{width:min(480px,calc(100% - 32px));max-height:calc(100% - 48px);padding:0;border:0;border-radius:16px;background:var(--card);color:var(--fg)}
 dialog:not([open]){display:none}
@@ -113,6 +115,7 @@ label.pick{position:absolute;top:0;left:0;right:0;bottom:0;z-index:1;cursor:poin
   <button id="play" class="ns">▶ Play</button>
   <button id="stop" class="ns">■ Stop</button></div>
 <div class="row tempo ns"><span class="tsel" role="group" aria-label="Tempo"><button id="tdn" class="st" aria-label="Slower">−</button><button id="bpm" aria-label="Tempo; tap to reset to the original">–</button><button id="tup" class="st" aria-label="Faster">+</button></span></div>
+<div class="row tempo trp ns"><span class="tsel" role="group" aria-label="Transpose"><button id="trdn" class="st" aria-label="Lower by a semitone">−</button><button id="trv" aria-label="Transposition in semitones; tap to go back to the original key">–</button><button id="trup" class="st" aria-label="Raise by a semitone">+</button></span></div>
 <div class="ctl2 ns">
   <button id="met" class="tog">Metronome</button>
   <button id="cin" class="tog">Count-in</button>
@@ -131,6 +134,8 @@ label.pick{position:absolute;top:0;left:0;right:0;bottom:0;z-index:1;cursor:poin
     <p class="sep"><b>Play</b>/<b>Pause</b> continues from where you are. <b>Stop</b> stops and goes back to the start.</p>
     <h3>Tempo</h3>
     <p><b>−</b> and <b>+</b> change the tempo by 1 BPM; hold them to keep changing it. Tap the number to go back to the file's original tempo, which is shown at the top. The range is half to 1.5 times the original. If the file changes tempo partway through, the whole song is scaled.</p>
+    <h3>Transpose</h3>
+    <p>The <b>−</b> and <b>+</b> under the tempo lower or raise the whole song by a semitone (half step) per tap, up to an octave either way. Tap the number to go back to the original key. The note buttons show the transposed notes.</p>
     <p class="sep"><b>Metronome</b> clicks every beat. <b>Count-in</b> plays one bar of clicks before the music starts when you press Play.</p>
     <h3>No sound?</h3>
     <p>Check that your device's silent mode or silent switch is off and the volume is up.</p>
@@ -201,7 +206,7 @@ function parseMidi(buf){
   }
   if(!bars.length)bars.push({s:0,num:4,beat:0.5});
   // bpm: tempo at the start (quarter notes per minute); tempoChanges: the file changes tempo later on
-  return{notes,duration,bars,beats,flats:sf<0,bpm:60e6/tm[0].tempo,tempoChanges:tm.some(m=>m.tempo!==tm[0].tempo)};
+  return{notes,duration,bars,beats,sf,flats:sf<0,bpm:60e6/tm[0].tempo,tempoChanges:tm.some(m=>m.tempo!==tm[0].tempo)};
 }
 
 // ---------- Audio engine ----------
@@ -224,6 +229,7 @@ function audioReady(){
   catch(e){$("info").textContent=e.message;return false}
 }
 let inst="synth";
+let tr=0; // transposition in semitones, applied where notes are played and named (playGroup, preview, noteName)
 const LEVEL={synth:1,piano:1.15,organ:1.6,choir:0.9}; // loudness-matched to synth (piano trimmed below)
 let wcache={ctx:null};
 function pw(key,amps){
@@ -330,7 +336,7 @@ function beatIdx(s){let i=0;while(i<song.beats.length&&song.beats[i].s<s-1e-6)i+
 function groupEnd(g){const a=g.members.filter(m=>audible(m.ch));return Math.max(...(a.length?a:g.members).map(m=>m.end))}
 function playGroup(g,t0,end){
   const mg=ctx.createGain();mg.gain.value=g.members.some(m=>audible(m.ch))?1:0;mg.connect(curOut);
-  const t1=ctxOf(end);voice(g,t0,t1,mg);
+  const t1=ctxOf(end);voice({n:g.n+tr,v:100},t0,t1,mg);
   live.push({g:mg,members:g.members,end:t1+1});if(live.length>64)live=live.filter(v=>v.end>ctx.currentTime);
 }
 function startAt(c0,s0){
@@ -362,11 +368,13 @@ async function play(countIn){
     c0+=b.num*b.beat/speed}
   startAt(c0,offset);
   playing=true;playT=performance.now();playBtn.textContent="❚❚ Pause";pump();timer=setInterval(pump,25);tick();wakeOn();
+  mediaState();if(countMarks.length)setTimeout(()=>{if(playing)mediaState()},(c0-ctx.currentTime)*1000+30); // the song position starts moving after the count-in
 }
 function halt(){
   clearInterval(timer);
   if(curOut){const o=curOut;o.gain.setTargetAtTime(0,ctx.currentTime,0.01);setTimeout(()=>o.disconnect(),150);curOut=null}
   playing=false;playBtn.textContent="▶ Play";cancelAnimationFrame(raf);wakeOff();
+  setTimeout(mediaState,0); // after the caller has set the new position
 }
 // Phones interrupt or suspend the audio clock (a call, Siri, locking the phone, leaving the browser; iOS state "interrupted").
 // The clock then stands still while the page says "playing". Pause at the current spot instead; Play carries on from there.
@@ -403,7 +411,10 @@ function restart(fn){const was=playing,t=pos();if(was)halt();if(fn)fn();offset=t
 
 // ---------- Starting pitch ----------
 const NAMES_S=["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"],NAMES_F=["C","D♭","D","E♭","E","F","G♭","G","A♭","A","B♭","B"];
-const noteName=n=>(song&&song.flats?NAMES_F:NAMES_S)[n%12]+(Math.floor(n/12)-1);
+// n: the pitch as written in the file. The name is the transposed one; flats or sharps follow the transposed key
+// (a semitone up = 7 steps round the circle of fifths, folded back to 6 flats…5 sharps).
+const useFlats=()=>!!song&&(tr?((song.sf+7*tr+6)%12+12)%12-6<0:song.flats);
+const noteName=n=>{n+=tr;return(useFlats()?NAMES_F:NAMES_S)[(n%12+12)%12]+(Math.floor(n/12)-1)};
 let laneNotes={};
 // the lane's note sounding at s, else its next note (else its first note, once the song is past its last one)
 function nextNote(c,s){const ns=laneNotes[c];if(!ns||!ns.length)return null;for(const n of ns)if(n.end>s+0.01)return n;return ns[0]}
@@ -415,7 +426,7 @@ async function preview(list){
   const out=ctx.createGain();out.connect(master);prevOut=out;
   // a pitch shared by several lanes plays once
   const seen=new Set(),sorted=list.filter(n=>!seen.has(n.n)&&seen.add(n.n)).sort((a,b)=>a.n-b.n),t=ctx.currentTime+0.03,step=sorted.length>1?0.4:0,end=t+sorted.length*step+1.6;
-  sorted.forEach((n,i)=>voice({n:n.n,v:100},t+i*step,end,out));
+  sorted.forEach((n,i)=>voice({n:n.n+tr,v:100},t+i*step,end,out));
 }
 
 // ---------- Lanes (controls live in the roll's left panel) ----------
@@ -482,7 +493,7 @@ function draw(){
 function showInfo(){if(!song)return;const chans=laneChans().length;
   $("info").textContent=`${origBpm()} BPM${song.tempoChanges?" (changes)":""} · ${song.notes.length} notes · ${chans} lane${chans>1?"s":""} · ${song.bars.length} bars`}
 function load(buf,name){
-  try{halt();song=parseMidi(buf);song.groups=groupUnison(song.notes);offset=0;$("title").textContent=name;speed=1;bpm=origBpm();tempoLabel();
+  try{halt();song=parseMidi(buf);song.groups=groupUnison(song.notes);offset=0;$("title").textContent=name;speed=1;bpm=origBpm();tempoLabel();tr=0;trLabel();mediaMeta(name);
     lo=127;hi=0;for(const n of song.notes){lo=Math.min(lo,n.n);hi=Math.max(hi,n.n)}lo-=2;hi+=2;
     $("dur").textContent=fmt(song.duration/speed);buildLanes();showInfo();
   }catch(e){$("info").textContent="Couldn't read file: "+e.message}
@@ -523,6 +534,25 @@ for(const[id,d]of[["tdn",-1],["tup",1]]){const b=$(id);let byPointer=false; // t
 }
 $("bpm").onclick=()=>{if(!song)return;bpm=origBpm();tempoLabel();applyTempo()};
 
+// ---------- Transpose: − [semitones] + ----------
+// Moves every note up or down by whole semitones (playback and note names). The roll looks the same: its pitch range moves along.
+const TR_MAX=12;
+function trLabel(){const a=Math.abs(tr);$("trv").innerHTML=song?`${tr>0?"+":tr<0?"−":""}${a}<small>semitone${a===1?"":"s"}</small>`:"–"}
+function setTr(v){v=Math.max(-TR_MAX,Math.min(TR_MAX,v));if(!song||v===tr)return;restart(()=>{tr=v});trLabel();draw()}
+$("trdn").onclick=()=>setTr(tr-1);$("trup").onclick=()=>setTr(tr+1);$("trv").onclick=()=>setTr(0);
+
+// ---------- Now Playing (lock screen, iPhone Dynamic Island, headset buttons): song name, icon, play/pause, position ----------
+// The artwork is embedded like everything else. WebKit's own fallback (the page icon) only takes http(s) icons, so without this the square stays empty.
+const ART="data:image/png;base64,__ART_PNG__",MS=navigator.mediaSession;
+function mediaMeta(name){try{if(MS&&window.MediaMetadata)MS.metadata=new MediaMetadata({title:name,artist:"MIDI Player",artwork:[{src:ART,sizes:"512x512",type:"image/png"}]})}catch(e){}}
+function mediaState(){try{if(!MS||!song)return;MS.playbackState=playing?"playing":"paused";
+  if(MS.setPositionState)MS.setPositionState({duration:song.duration/speed,playbackRate:1,position:Math.min(pos(),song.duration)/speed})}catch(e){}}
+if(MS){const act=(a,f)=>{try{MS.setActionHandler(a,f)}catch(e){}};
+  act("play",()=>{if(song&&!playing)play(false)});
+  act("pause",()=>{if(playing){offset=pos();halt();draw()}});
+  act("seekto",d=>{if(!song||d.seekTime==null)return;const was=playing;if(was)halt();
+    offset=Math.min(song.duration,Math.max(0,d.seekTime*speed));if(was&&offset<song.duration-0.05)play(false);else{draw();mediaState()}})}
+
 // ---------- Info window ----------
 const about=$("about");
 $("infob").onclick=()=>{if(about.showModal)about.showModal();else about.setAttribute("open","");about.focus()};
@@ -535,7 +565,7 @@ bar.addEventListener("pointerdown",e=>{if(!song||e.button>0)return;bar.setPointe
   scrub={id:e.pointerId,was:playing};if(playing)halt();bar.classList.add("drag");offset=barPos(e);draw()});
 bar.addEventListener("pointermove",e=>{if(!scrub||e.pointerId!==scrub.id)return;offset=barPos(e);draw()});
 function endScrub(e){if(!scrub||e.pointerId!==scrub.id)return;const was=scrub.was;scrub=null;bar.classList.remove("drag");
-  if(was&&offset<song.duration-0.05)play(false)}
+  if(was&&offset<song.duration-0.05)play(false);else mediaState()}
 for(const ev of["pointerup","pointercancel","lostpointercapture"])bar.addEventListener(ev,endScrub);
 window.addEventListener("resize",()=>{measure();draw()});
 
@@ -554,7 +584,7 @@ cv.addEventListener("pointermove",e=>{
   const px=(cv.clientWidth-laneW)/AHEAD;
   offset=Math.min(song.duration,Math.max(0,drag.t0-(e.clientX-drag.x)/px));draw();
 });
-function endDrag(e){if(!drag||e.pointerId!==drag.id)return;const d=drag;drag=null;rollEl.classList.remove("scrub");if(d.moved&&d.was)play(false)}
+function endDrag(e){if(!drag||e.pointerId!==drag.id)return;const d=drag;drag=null;rollEl.classList.remove("scrub");if(d.moved&&d.was)play(false);else if(d.moved)mediaState()}
 for(const ev of["pointerup","pointercancel","lostpointercapture"])cv.addEventListener(ev,endDrag);
 
 // ---------- Drop a .mid file on the roll to open it ----------
@@ -589,7 +619,7 @@ async function deviceCheck(L){
   L("safe area top/right/bottom/left",["top","right","bottom","left"].map(safe).join(" "));
   L("input",(matchMedia("(pointer:fine)").matches?"fine":"coarse")+" pointer, "+(navigator.maxTouchPoints||0)+" touch points, pointer events "+!!window.PointerEvent);
   L("features","AudioContext "+(window.AudioContext?"yes":window.webkitAudioContext?"prefixed":"NO")+", audioSession "+(navigator.audioSession?navigator.audioSession.type:"no")+
-    ", wakeLock "+!!navigator.wakeLock+", dialog "+!!window.HTMLDialogElement+", backdrop-filter "+(CSS.supports("backdrop-filter","blur(1px)")||CSS.supports("-webkit-backdrop-filter","blur(1px)")));
+    ", mediaSession "+!!navigator.mediaSession+", wakeLock "+!!navigator.wakeLock+", dialog "+!!window.HTMLDialogElement+", backdrop-filter "+(CSS.supports("backdrop-filter","blur(1px)")||CSS.supports("-webkit-backdrop-filter","blur(1px)")));
   L("song",song?song.notes.length+" notes, "+laneChans().length+" lanes, "+song.groups.length+" voices, "+song.duration.toFixed(1)+" s":"none");
   if(!audioReady()){L("audio","NOT AVAILABLE");return}
   const s0=ctx.state,w0=performance.now();try{await ctx.resume()}catch(e){L("audio resume error",e.message)}
