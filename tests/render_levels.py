@@ -30,4 +30,4 @@ async def main(names):
             print(f"{n:6s} peak {pk:.2f}  rms {rms:.3f}")
         await b.close()
 
-asyncio.run(main(sys.argv[1:] or ["synth", "piano", "organ", "choir"]))
+asyncio.run(main(sys.argv[1:] or ["synth", "piano", "organ", "choir", "duu"]))

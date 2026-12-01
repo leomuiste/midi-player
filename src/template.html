@@ -63,13 +63,15 @@ body:not(.nosong) .roll canvas{cursor:grab}
 .tog.on{background:var(--acc);color:#001522}
 .row{display:flex;align-items:center;gap:10px;margin-top:16px;color:var(--mut);font-size:14px}
 .row select{flex:1;background:var(--card);color:var(--fg);border:0;border-radius:10px;padding:10px;font-size:16px;-webkit-appearance:none;appearance:none;padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238a929b' stroke-width='2' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
-/* tempo: − [BPM] + ; tap = ±1, hold = repeat */
-.tempo button.st{flex:none;width:56px;padding:9px 0;font-size:24px;line-height:1;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
-.tsel{flex:1;display:flex;justify-content:center;gap:6px}
-#bpm,#trv{flex:none;width:124px;white-space:nowrap;padding:9px 0;font-size:20px;font-variant-numeric:tabular-nums;background:none}
-#bpm small,#trv small{font-size:12px;font-weight:500;color:var(--mut);margin-left:4px}
-/* transpose: − [semitones] + ; same shape as the tempo row, right under it */
-.row.trp{margin-top:8px}
+/* one row: tempo on the left half, transpose on the right half. Each is − [number over its unit] + with square buttons.
+   tap = ±1; holding a tempo button repeats */
+.tempo{gap:10px}
+.tsel{flex:1;min-width:0;display:flex;gap:4px}
+.tempo button.st{flex:none;width:48px;height:48px;padding:0;font-size:24px;line-height:1;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
+#bpm,#trv{flex:1;min-width:0;height:48px;padding:0;font-size:20px;line-height:1.05;white-space:nowrap;font-variant-numeric:tabular-nums;background:none}
+#bpm small,#trv small{display:block;margin-top:2px;font-size:11px;font-weight:500;color:var(--mut)}
+@media (max-width:360px){.tempo{gap:8px}.tsel{gap:2px}.tempo button.st{width:40px;height:40px;font-size:22px}
+  #bpm,#trv{height:40px;font-size:18px}#bpm small,#trv small{margin-top:1px;font-size:10px}}
 /* info window */
 dialog{width:min(480px,calc(100% - 32px));max-height:calc(100% - 48px);padding:0;border:0;border-radius:16px;background:var(--card);color:var(--fg)}
 dialog:not([open]){display:none}
@@ -114,13 +116,12 @@ label.pick{position:absolute;top:0;left:0;right:0;bottom:0;z-index:1;cursor:poin
 <div class="ctl">
   <button id="play" class="ns">▶ Play</button>
   <button id="stop" class="ns">■ Stop</button></div>
-<div class="row tempo ns"><span class="tsel" role="group" aria-label="Tempo"><button id="tdn" class="st" aria-label="Slower">−</button><button id="bpm" aria-label="Tempo; tap to reset to the original">–</button><button id="tup" class="st" aria-label="Faster">+</button></span></div>
-<div class="row tempo trp ns"><span class="tsel" role="group" aria-label="Transpose"><button id="trdn" class="st" aria-label="Lower by a semitone">−</button><button id="trv" aria-label="Transposition in semitones; tap to go back to the original key">–</button><button id="trup" class="st" aria-label="Raise by a semitone">+</button></span></div>
+<div class="row tempo ns"><span class="tsel" role="group" aria-label="Tempo"><button id="tdn" class="st" aria-label="Slower">−</button><button id="bpm" aria-label="Tempo; tap to reset to the original">–</button><button id="tup" class="st" aria-label="Faster">+</button></span><span class="tsel" role="group" aria-label="Transpose"><button id="trdn" class="st" aria-label="Lower by a semitone">−</button><button id="trv" aria-label="Transposition in semitones; tap to go back to the original key">–</button><button id="trup" class="st" aria-label="Raise by a semitone">+</button></span></div>
 <div class="ctl2 ns">
   <button id="met" class="tog">Metronome</button>
   <button id="cin" class="tog">Count-in</button>
 </div>
-<div class="row ns"><select id="inst" aria-label="Sound"><option value="synth">Synth</option><option value="piano">Piano</option><option value="organ">Organ</option><option value="choir">Choir "Ooh"</option></select></div>
+<div class="row ns"><select id="inst" aria-label="Sound"><option value="synth">Synth</option><option value="piano">Piano</option><option value="organ">Organ</option><option value="choir">Choir "Ooh"</option><option value="duu">Choir "Düü"</option></select></div>
 </main>
 <dialog id="about" aria-labelledby="abouth" tabindex="-1">
   <div class="dh"><h2 id="abouth">How to use</h2><form method="dialog"><button class="ib" aria-label="Close">✕</button></form></div>
@@ -133,9 +134,9 @@ label.pick{position:absolute;top:0;left:0;right:0;bottom:0;z-index:1;cursor:poin
     <p><b>S</b> solos a lane and <b>M</b> mutes it. Lanes you can't hear are dimmed. The <b>note button</b> shows the note the lane is singing now, or its next note; tap it to hear that note. <b>♪ All</b> plays every audible lane's note from low to high, then holds the chord. <b>Reset</b> clears solo and mute.</p>
     <p class="sep"><b>Play</b>/<b>Pause</b> continues from where you are. <b>Stop</b> stops and goes back to the start.</p>
     <h3>Tempo</h3>
-    <p><b>−</b> and <b>+</b> change the tempo by 1 BPM; hold them to keep changing it. Tap the number to go back to the file's original tempo, which is shown at the top. The range is half to 1.5 times the original. If the file changes tempo partway through, the whole song is scaled.</p>
+    <p>The <b>−</b> and <b>+</b> around the BPM number change the tempo by 1 BPM; hold them to keep changing it. Tap the number to go back to the file's original tempo, which is shown at the top. The range is half to 1.5 times the original. If the file changes tempo partway through, the whole song is scaled.</p>
     <h3>Transpose</h3>
-    <p>The <b>−</b> and <b>+</b> under the tempo lower or raise the whole song by a semitone (half step) per tap, up to an octave either way. Tap the number to go back to the original key. The note buttons show the transposed notes.</p>
+    <p>The <b>−</b> and <b>+</b> around the semitones number (right of the tempo) lower or raise the whole song by a semitone (half step) per tap, up to an octave either way. Tap the number to go back to the original key. The note buttons show the transposed notes.</p>
     <p class="sep"><b>Metronome</b> clicks every beat. <b>Count-in</b> plays one bar of clicks before the music starts when you press Play.</p>
     <h3>No sound?</h3>
     <p>Check that your device's silent mode or silent switch is off and the volume is up.</p>
@@ -230,7 +231,7 @@ function audioReady(){
 }
 let inst="synth";
 let tr=0; // transposition in semitones, applied where notes are played and named (playGroup, preview, noteName)
-const LEVEL={synth:1,piano:1.15,organ:1.6,choir:0.9}; // loudness-matched to synth (piano trimmed below)
+const LEVEL={synth:1,piano:1.15,organ:1.6,choir:0.9,duu:0.78}; // loudness-matched to synth (piano trimmed below)
 let wcache={ctx:null};
 function pw(key,amps){
   if(wcache.ctx!==ctx)wcache={ctx};
@@ -293,18 +294,28 @@ function vOrgan(n,f,t0,t1,g){
   g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(a,t0+0.012);
   g.gain.setValueAtTime(a,e);g.gain.linearRampToValueAtTime(0,e+0.06);o.start(t0);o.stop(e+0.1);
 }
-// Choir "Ooh": harmonics shaped by /u/ vowel formants, two detuned singers, slow attack, vibrato
-const FU=[[320,1,80],[800,0.45,100],[2500,0.06,160]];
-function vChoir(n,f,t0,t1,g){
-  const amps=[0];for(let h=1;h*f<5000&&h<40;h++){const hf=h*f;let s=0;for(const[F,G,B]of FU)s+=G/(1+Math.pow((hf-F)/B,2));amps.push(s*Math.pow(h,-0.6)+(h===1?0.15:0))}
+// Choir: harmonics shaped by a vowel's formants [centre Hz, gain, bandwidth Hz], two detuned singers, vibrato. Sounds from t0 to e.
+const FU=[[320,1,80],[800,0.45,100],[2500,0.06,160]];   // "Ooh": /u/
+const FY=[[320,1,80],[1850,0.3,120],[2550,0.12,160]];   // "Düü": Estonian ü, /y/ (long ü measured at F1 340, F2 1844, F3 2580 Hz: Teras 1998, Linguistica Uralica)
+function choirTone(key,FM,n,f,t0,e,g){
+  const amps=[0];for(let h=1;h*f<5000&&h<40;h++){const hf=h*f;let s=0;for(const[F,G,B]of FM)s+=G/(1+Math.pow((hf-F)/B,2));amps.push(s*Math.pow(h,-0.6)+(h===1?0.15:0))}
   const lp=ctx.createBiquadFilter();lp.type="lowpass";lp.frequency.value=3000;lp.connect(g);
-  const e=Math.max(t0+0.1,t1);
-  for(const[det,rate]of[[-7,5.0],[7,5.6]]){const o=ctx.createOscillator();o.setPeriodicWave(pw("choir"+n.n,amps));o.frequency.value=f;o.detune.value=det;
+  for(const[det,rate]of[[-7,5.0],[7,5.6]]){const o=ctx.createOscillator();o.setPeriodicWave(pw(key+n.n,amps));o.frequency.value=f;o.detune.value=det;
     vib(o,f,t0+0.2,e+0.3,rate,0.005);o.connect(lp);o.start(t0);o.stop(e+0.3)}
+}
+// Choir "Ooh": slow attack
+function vChoir(n,f,t0,t1,g){
+  const e=Math.max(t0+0.1,t1);choirTone("choir",FU,n,f,t0,e,g);
   const a=0.15;g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(a,t0+0.09);
   g.gain.setValueAtTime(a,e);g.gain.linearRampToValueAtTime(0,e+0.18);
 }
-const VOICES={synth:vSynth,piano:vPiano,organ:vOrgan,choir:vChoir};
+// Choir "Düü": the ü vowel with a "d" at the start: a quick, slightly accented attack that settles into the held vowel
+function vDuu(n,f,t0,t1,g){
+  const e=Math.max(t0+0.12,t1);choirTone("duu",FY,n,f,t0,e,g);
+  const a=0.15;g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(a*1.3,t0+0.025);g.gain.linearRampToValueAtTime(a,t0+0.11);
+  g.gain.setValueAtTime(a,e);g.gain.linearRampToValueAtTime(0,e+0.18);
+}
+const VOICES={synth:vSynth,piano:vPiano,organ:vOrgan,choir:vChoir,duu:vDuu};
 function voice(n,t0,t1,out){const g=ctx.createGain(),lv=ctx.createGain();lv.gain.value=LEVEL[inst];g.connect(lv).connect(out);VOICES[inst](n,freq(n.n),t0,t1,g)}
 function click(t,acc,out){
   const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=acc?1760:1175;
@@ -534,7 +545,7 @@ for(const[id,d]of[["tdn",-1],["tup",1]]){const b=$(id);let byPointer=false; // t
 }
 $("bpm").onclick=()=>{if(!song)return;bpm=origBpm();tempoLabel();applyTempo()};
 
-// ---------- Transpose: − [semitones] + ----------
+// ---------- Transpose: − [semitones] + (right half of the tempo row) ----------
 // Moves every note up or down by whole semitones (playback and note names). The roll looks the same: its pitch range moves along.
 const TR_MAX=12;
 function trLabel(){const a=Math.abs(tr);$("trv").innerHTML=song?`${tr>0?"+":tr<0?"−":""}${a}<small>semitone${a===1?"":"s"}</small>`:"–"}
@@ -660,7 +671,7 @@ async function deviceCheck(L){
 }
 if(/[?&#]debug\b/.test(location.search+location.hash)){
   const box=document.createElement("div");box.className="dbg";
-  box.innerHTML='<h3>Device check</h3><p>Plays a few short test notes and lists what this browser reports. It takes about 6 seconds.</p><button id="dbgrun">Run check</button><button id="dbgcopy">Copy</button><pre id="dbgout"></pre>';
+  box.innerHTML='<h3>Device check</h3><p>Plays a few short test notes and lists what this browser reports. It takes about 7 seconds.</p><button id="dbgrun">Run check</button><button id="dbgcopy">Copy</button><pre id="dbgout"></pre>';
   about.querySelector(".db").appendChild(box);
   const out=$("dbgout");let busy=false;
   $("dbgrun").onclick=async()=>{if(busy)return;busy=true;out.textContent="";

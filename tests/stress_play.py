@@ -24,7 +24,7 @@ from playwright.async_api import async_playwright  # noqa: E402
 SECONDS = float(os.environ.get("STRESS_SECONDS", "120"))
 WORKERS = int(os.environ.get("WORKERS", "3"))
 MODE = os.environ.get("STRESS_MODE", "player")
-INSTS = ["synth", "piano", "organ", "choir"]
+INSTS = ["synth", "piano", "organ", "choir", "duu"]
 # lfo modes: 20 notes of 30 ms every 10 ms, each an oscillator with a vibrato oscillator wired into its pitch, plus garbage so the collector runs often.
 # As in the synth voice, the vibrato oscillator stops 0.1 s after the note's oscillator: the crash needs the vibrato to outlive it.
 HAMMER = """(old)=>{

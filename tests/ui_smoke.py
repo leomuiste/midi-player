@@ -378,11 +378,18 @@ async def main():
         orig = await pg.evaluate("Math.round(song.bpm)")
         info = await pg.evaluate("document.getElementById('info').textContent")
         check("info line starts with the file's original tempo as 'N BPM'", info.startswith(f"{orig} BPM · "), info)
-        gaps = await pg.evaluate("""()=>{const r=id=>document.getElementById(id).getBoundingClientRect(),d=r('tdn'),b=r('bpm'),u=r('tup'),mid=document.documentElement.clientWidth/2;
-          return[b.left-d.right,u.left-b.right,(b.left+b.right)/2-mid,(mid-d.left)-(u.right-mid)]}""")
-        check("− and + sit right next to the tempo number", gaps[0] <= 8 and gaps[1] <= 8, f"gaps {gaps[0]:.1f}/{gaps[1]:.1f} px")
-        check("tempo number sits on the page's centre line, − and + symmetric", abs(gaps[2]) < 1 and abs(gaps[3]) < 1,
-              f"number centre {gaps[2]:+.1f} px, asymmetry {gaps[3]:+.1f} px")
+        # one row: tempo in the left half, transpose in the right half; square − and + buttons; the unit sits under the number
+        gaps = await pg.evaluate("""()=>{const r=id=>document.getElementById(id).getBoundingClientRect(),d=r('tdn'),b=r('bpm'),u=r('tup'),e=r('trdn'),v=r('trv'),f=r('trup');
+          const m=document.querySelector('.ctl').getBoundingClientRect(),mid=document.documentElement.clientWidth/2,sm=id=>document.querySelector('#'+id+' small').getBoundingClientRect();
+          return{gaps:[b.left-d.right,u.left-b.right,v.left-e.right,f.left-v.right],edges:[d.left-m.left,m.right-f.right],halves:[mid-u.right,e.left-mid],
+            sameRow:[d,b,u,e,v,f].every(x=>Math.abs(x.top-d.top)<1&&Math.abs(x.height-d.height)<1),square:[d,u,e,f].map(x=>[Math.round(x.width),Math.round(x.height)]),
+            widths:[Math.round(b.width),Math.round(v.width)],unitBelow:[sm('bpm').top-b.top,sm('trv').top-v.top],
+            fits:['bpm','trv'].map(id=>{const el=document.getElementById(id);return el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight})}}""")
+        check("tempo and transpose share one row: tempo fills the left half, transpose the right half",
+              gaps["sameRow"] and all(abs(x) < 1 for x in gaps["edges"]) and all(2 <= x <= 6 for x in gaps["halves"]) and abs(gaps["widths"][0] - gaps["widths"][1]) <= 1, str(gaps))
+        check("− and + sit right next to their number", all(0 <= x <= 8 for x in gaps["gaps"]), str(gaps["gaps"]))
+        check("the four − and + buttons are square and the same size", all(x[0] == x[1] == gaps["square"][0][0] and x[0] >= 40 for x in gaps["square"]), str(gaps["square"]))
+        check("BPM and semitones sit under their numbers and fit", all(x > 12 for x in gaps["unitBelow"]) and all(gaps["fits"]), f"{gaps['unitBelow']}, fits {gaps['fits']}")
         lbl = await pg.evaluate("[...document.querySelectorAll('.row')].map(r=>[...r.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent.trim()).join(''))")
         check("no 'Tempo' / 'Sound' text labels next to the fields", not any(lbl), str(lbl))
         check("tempo starts at the original", await pg.evaluate("[bpm,speed]") == [orig, 1])
@@ -409,11 +416,9 @@ async def main():
         check("tempo stops at half and 1.5 times the original", await pg.evaluate("bpm===Math.ceil(song.bpm*0.5)"))
         await pg.click("#bpm")
 
-        # --- transpose: − [semitones] + under the tempo; moves what is played and the note names; tap the number to reset ---
-        tg = await pg.evaluate("""()=>{const r=id=>document.getElementById(id).getBoundingClientRect(),d=r('trdn'),b=r('trv'),u=r('trup'),t=r('bpm'),mid=document.documentElement.clientWidth/2;
-          return[(b.left+b.right)/2-mid,(mid-d.left)-(u.right-mid),b.top-t.bottom,document.getElementById('trv').textContent,tr]}""")
-        check("transpose row: right under the tempo row, centred the same way, starts at 0",
-              abs(tg[0]) < 1 and abs(tg[1]) < 1 and 0 < tg[2] < 30 and tg[3:] == ["0semitones", 0], str(tg))
+        # --- transpose: − [semitones] + right of the tempo; moves what is played and the note names; tap the number to reset ---
+        tg = await pg.evaluate("[document.getElementById('trv').textContent,tr]")
+        check("transpose starts at 0", tg == ["0semitones", 0], str(tg))
         await pg.evaluate("()=>{offset=0;draw();window.trCalls=[];window.trVoice=voice;voice=(n,t0,t1,out)=>{trCalls.push(n.n);trVoice(n,t0,t1,out)}}")
         n0 = await pg.evaluate("nextNote(laneChans()[0],0).n")
         await pg.click("#trup"); await pg.click("#trup")
@@ -434,7 +439,7 @@ async def main():
             check("Now Playing: state follows Play and Pause", tp2[2] == "playing" and await pg.evaluate("navigator.mediaSession.playbackState") == "paused", tp2[2])
         await pg.click("#trv")
         check("tapping the number goes back to the original key", await pg.evaluate("[tr,document.getElementById('trv').textContent,document.querySelector('.lane .pt').textContent===noteName(nextNote(laneChans()[0],pos()).n)]") == [0, "0semitones", True])
-        lim = await pg.evaluate("""()=>{const b=document.getElementById('trv'),r=[];for(const[v,id]of[[12,'trup'],[-12,'trdn']]){tr=v;trLabel();document.getElementById(id).click();r.push([tr,b.textContent,b.scrollWidth<=b.clientWidth])}
+        lim = await pg.evaluate("""()=>{const b=document.getElementById('trv'),r=[];for(const[v,id]of[[12,'trup'],[-12,'trdn']]){tr=v;trLabel();document.getElementById(id).click();r.push([tr,b.textContent,b.scrollWidth<=b.clientWidth&&b.scrollHeight<=b.clientHeight])}
           tr=-1;trLabel();r.push(b.textContent);const sf=song.sf;song.sf=0;r.push([1,2,-2,5,7].map(v=>{tr=v;return useFlats()}));song.sf=sf;tr=0;trLabel();draw();voice=trVoice;return r}""")
         check("transpose stops at an octave up and down, the text fits; −1 reads 'semitone'",
               lim[0] == [12, "+12semitones", True] and lim[1] == [-12, "−12semitones", True] and lim[2] == "−1semitone", str(lim[:3]))
@@ -463,7 +468,7 @@ async def main():
         # --- every instrument plays the right pitch at a sane level (measured from the output, 4 lanes in unison) ---
         if not fake:
             await pg.evaluate(f"load(({MK_MIDI})(4,true,16),'unison-4.mid')")
-            for name in ("synth", "piano", "organ", "choir"):
+            for name in ("synth", "piano", "organ", "choir", "duu"):
                 await pg.select_option("#inst", name); await pg.evaluate("offset=0"); await pg.click("#play")
                 seen = []  # one reading can land on a dropout of a loaded CI machine: up to 3 readings, all shown
                 for _ in range(3):
@@ -559,12 +564,12 @@ async def main():
             check("device check: runs and reports missing audio pieces instead of breaking", "done" in rpt and "browser" in got, rpt[-200:])
         else:
             clock = float(got.get("clock", "0").split()[0])
-            pit = {k: float(got[k].split()[0]) for k in ("synth", "piano", "organ", "choir") if k in got}
+            pit = {k: float(got[k].split()[0]) for k in ("synth", "piano", "organ", "choir", "duu") if k in got}
             lvl = {k: float(got[k].split("level ")[1]) for k in pit}
             check("device check: finishes, audio clock runs at real time", "done" in rpt and "CHECK FAILED" not in rpt and 0.95 < clock < 1.05,
                   f"{got.get('clock start')} | {got.get('clock')}")
-            check("device check: all four instruments measured at middle C with a sane level",
-                  len(pit) == 4 and all(abs(v - 261.63) / 261.63 < 0.02 for v in pit.values()) and all(0.003 < v < 0.7 for v in lvl.values()), f"{pit} {lvl}")
+            check("device check: all five instruments measured at middle C with a sane level",
+                  len(pit) == 5 and all(abs(v - 261.63) / 261.63 < 0.02 for v in pit.values()) and all(0.003 < v < 0.7 for v in lvl.values()), f"{pit} {lvl}")
             check("device check: piano decoded, no errors reported", "30 samples" in got.get("piano samples", "") and got.get("errors") == "none", f"{got.get('piano samples')} | errors: {got.get('errors')}")
         (OUT / f"out_{BROWSER}_{PROFILE}_devicecheck.txt").write_text(rpt, encoding="utf-8")
         check("no JS errors (device check page)", not errs, str(errs))
