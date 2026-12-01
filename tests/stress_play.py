@@ -25,12 +25,13 @@ SECONDS = float(os.environ.get("STRESS_SECONDS", "120"))
 WORKERS = int(os.environ.get("WORKERS", "3"))
 MODE = os.environ.get("STRESS_MODE", "player")
 INSTS = ["synth", "piano", "organ", "choir"]
-# lfo modes: 20 notes of 30 ms every 10 ms, each an oscillator with a vibrato oscillator wired into its pitch, plus garbage so the collector runs often
+# lfo modes: 20 notes of 30 ms every 10 ms, each an oscillator with a vibrato oscillator wired into its pitch, plus garbage so the collector runs often.
+# As in the synth voice, the vibrato oscillator stops 0.1 s after the note's oscillator: the crash needs the vibrato to outlive it.
 HAMMER = """(old)=>{
   if(old)lfo=function(param,owner,rate,amount,t0,t1){const l=ctx.createOscillator(),g=ctx.createGain();l.frequency.value=rate;g.gain.value=amount;l.connect(g).connect(param);l.start(t0);l.stop(t1)};
   const sink=ctx.createGain();sink.gain.value=0;sink.connect(ctx.destination);window.__made=0;
   setInterval(()=>{const t=ctx.currentTime+0.01;
-    for(let i=0;i<20;i++){const o=ctx.createOscillator();o.frequency.value=200+i;lfo(o.frequency,o,6,2,t,t+0.03);o.connect(sink);o.start(t);o.stop(t+0.03);__made++}
+    for(let i=0;i<20;i++){const o=ctx.createOscillator();o.frequency.value=200+i;lfo(o.frequency,o,6,2,t,t+0.13);o.connect(sink);o.start(t);o.stop(t+0.03);__made++}
     window.__junk=Array.from({length:20000},(_,i)=>({i}));
   },10)}"""
 

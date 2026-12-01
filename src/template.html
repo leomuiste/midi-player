@@ -232,10 +232,12 @@ function pw(key,amps){
   return wcache[key];
 }
 // A slow oscillator wired into another node's pitch or volume (vibrato, tremolo), from t0 to t1.
-// Safari's engine (WebKit) has a race here that kills the page: when the garbage collector takes such nodes while they are still
-// wired together, the parameter is unhooked and destroyed in one go, and the audio thread can be reading it at that instant
-// (abort in AudioSummingJunction::updateRenderingState; caught in CI on macOS, Dec 1, 2026). So the nodes stay referenced until
-// the note is over, the wire is unhooked here, and only half a second later (the audio thread has long noticed) are they let go.
+// Safari's engine (WebKit) can kill the page here (abort in AudioSummingJunction::updateRenderingState on the audio thread;
+// caught in CI on macOS, Dec 1, 2026). Read from WebKit's source: when the oscillator ends after the node it is wired into is
+// already gone, the audio thread unhooks the wire, which drops the last reference to that node's parameter and marks it "changed"
+// in the same step; the main thread may then destroy the parameter while the audio thread is still about to read it.
+// So here the nodes and the parameter stay referenced from JS until the note is over, the wire is unhooked from JS, and only
+// half a second later (the audio thread has long noticed) are they let go.
 function lfo(param,owner,rate,amount,t0,t1){
   const l=ctx.createOscillator(),g=ctx.createGain();l.frequency.value=rate;g.gain.value=amount;l.connect(g).connect(param);l.start(t0);l.stop(t1);
   if(window.OfflineAudioContext&&ctx instanceof OfflineAudioContext)return; // tests/render_levels.py: no real-time clock to time the unhooking by
