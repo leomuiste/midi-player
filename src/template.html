@@ -624,7 +624,8 @@ async function deviceCheck(L){
     const tb=new Float32Array(2048);an.getFloatTimeDomainData(tb);let q=0;for(const x of tb)q+=x*x;
     L(name,((k+d)*hz).toFixed(1)+" Hz (261.6 expected), level "+Math.sqrt(q/tb.length).toFixed(3));await sleep(500)}
   tap.disconnect();
-  L("audio state at the end",ctx.state);
+  // audioSession is read again here: the "features" line above is written before the player asks for "playback" (it asks when audio first starts)
+  L("audio state at the end",ctx.state+(navigator.audioSession?", audioSession "+navigator.audioSession.type:""));
   L("errors",jsErrors.length?jsErrors.join(" | "):"none");
 }
 if(/[?&#]debug\b/.test(location.search+location.hash)){
