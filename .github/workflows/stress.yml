@@ -15,8 +15,11 @@ on:
         description: chromium, firefox or webkit
         default: webkit
       page_ref:
-        description: Commit or branch to build the page from (empty = same as the tests)
+        description: Full commit hash or branch to build the page from (empty = same as the tests)
         default: ""
+      mode:
+        description: player (press Play/Stop), lfo-new or lfo-old (hammer the vibrato wiring, as it is now / as it was before the fix)
+        default: player
 
 permissions:
   contents: read
@@ -36,6 +39,7 @@ jobs:
     env:
       BROWSER: ${{ inputs.engine }}
       STRESS_SECONDS: ${{ inputs.seconds }}
+      STRESS_MODE: ${{ inputs.mode }}
     steps:
       - uses: actions/checkout@v5
       - if: inputs.page_ref != ''
