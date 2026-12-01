@@ -231,7 +231,18 @@ function pw(key,amps){
   if(!wcache[key]){const im=Float32Array.from(amps),re=new Float32Array(im.length);wcache[key]=ctx.createPeriodicWave(re,im)}
   return wcache[key];
 }
-function vib(o,f,t0,t1,rate,depth){const l=ctx.createOscillator(),g=ctx.createGain();l.frequency.value=rate;g.gain.value=f*depth;l.connect(g).connect(o.frequency);l.start(t0);l.stop(t1)}
+// A slow oscillator wired into another node's pitch or volume (vibrato, tremolo), from t0 to t1.
+// Safari's engine (WebKit) has a race here that kills the page: when the garbage collector takes such nodes while they are still
+// wired together, the parameter is unhooked and destroyed in one go, and the audio thread can be reading it at that instant
+// (abort in AudioSummingJunction::updateRenderingState; caught in CI on macOS, Dec 1, 2026). So the nodes stay referenced until
+// the note is over, the wire is unhooked here, and only half a second later (the audio thread has long noticed) are they let go.
+function lfo(param,owner,rate,amount,t0,t1){
+  const l=ctx.createOscillator(),g=ctx.createGain();l.frequency.value=rate;g.gain.value=amount;l.connect(g).connect(param);l.start(t0);l.stop(t1);
+  if(window.OfflineAudioContext&&ctx instanceof OfflineAudioContext)return; // tests/render_levels.py: no real-time clock to time the unhooking by
+  const keep=[l,g,param,owner];
+  setTimeout(()=>{try{g.disconnect()}catch(e){}setTimeout(()=>{keep.length=0},500)},Math.max(0,t1-ctx.currentTime)*1000+200);
+}
+function vib(o,f,t0,t1,rate,depth){lfo(o.frequency,o,rate,f*depth,t0,t1)}
 
 // Synth: flute-like core with a few soft harmonics, light vibrato
 function vSynth(n,f,t0,t1,g){
@@ -268,10 +279,11 @@ function vPiano(n,f,t0,t1,g){
 // Organ: drawbar-style mix, gentle tremolo, no decay
 function vOrgan(n,f,t0,t1,g){
   const o=ctx.createOscillator();o.setPeriodicWave(pw("organ",[0,1,0.7,0.45,0.4,0,0.15,0,0.12]));o.frequency.value=f;
-  const tr=ctx.createGain();tr.gain.value=0.9;const l=ctx.createOscillator(),lg=ctx.createGain();l.frequency.value=6;lg.gain.value=0.08;l.connect(lg).connect(tr.gain);
+  const a=0.11,e=Math.max(t0+0.02,t1);
+  const tr=ctx.createGain();tr.gain.value=0.9;lfo(tr.gain,tr,6,0.08,t0,e+0.1);
   const lp=ctx.createBiquadFilter();lp.type="lowpass";lp.frequency.value=3500;o.connect(tr).connect(lp).connect(g);
-  const a=0.11,e=Math.max(t0+0.02,t1);g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(a,t0+0.012);
-  g.gain.setValueAtTime(a,e);g.gain.linearRampToValueAtTime(0,e+0.06);o.start(t0);o.stop(e+0.1);l.start(t0);l.stop(e+0.1);
+  g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(a,t0+0.012);
+  g.gain.setValueAtTime(a,e);g.gain.linearRampToValueAtTime(0,e+0.06);o.start(t0);o.stop(e+0.1);
 }
 // Choir "Ooh": harmonics shaped by /u/ vowel formants, two detuned singers, slow attack, vibrato
 const FU=[[320,1,80],[800,0.45,100],[2500,0.06,160]];

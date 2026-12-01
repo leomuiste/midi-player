@@ -1,8 +1,10 @@
 name: Play/stop stress test
 
-# Manual only (`gh workflow run stress.yml`, optionally `-f seconds=600 -f engine=webkit`).
+# Manual only (`gh workflow run stress.yml`, optionally `-f seconds=600 -f engine=webkit -f page_ref=<commit>`).
 # Presses Play and Stop a few hundred times in three browser windows at once and counts page crashes (tests/stress_play.py).
+# Four macOS machines and one Linux machine run it at the same time, because the crash it looks for is rare.
 # Crash reports of the browser (macOS) and its error output are uploaded with the log.
+# page_ref: build the page from another commit (the tests still come from the branch the workflow runs on), to compare before/after.
 on:
   workflow_dispatch:
     inputs:
@@ -12,6 +14,9 @@ on:
       engine:
         description: chromium, firefox or webkit
         default: webkit
+      page_ref:
+        description: Commit or branch to build the page from (empty = same as the tests)
+        default: ""
 
 permissions:
   contents: read
@@ -21,13 +26,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        include:
+          - { os: macos-latest, copy: 1 }
+          - { os: macos-latest, copy: 2 }
+          - { os: macos-latest, copy: 3 }
+          - { os: macos-latest, copy: 4 }
+          - { os: ubuntu-latest, copy: 1 }
     runs-on: ${{ matrix.os }}
     env:
       BROWSER: ${{ inputs.engine }}
       STRESS_SECONDS: ${{ inputs.seconds }}
     steps:
       - uses: actions/checkout@v5
+      - if: inputs.page_ref != ''
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.page_ref }}
+          path: page-src
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -40,7 +55,7 @@ jobs:
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=ci
           pactl set-default-sink ci
-      - run: python build.py --no-song
+      - run: python ${{ inputs.page_ref != '' && 'page-src/' || '' }}build.py --no-song --out dist/index.html
       - name: Stress test
         run: |
           set -o pipefail
@@ -55,7 +70,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stress-output-${{ matrix.os }}
+          name: stress-output-${{ matrix.os }}-${{ matrix.copy }}
           path: |
             tests/out_stress*
             tests/out_crash

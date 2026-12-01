@@ -180,7 +180,9 @@ async def main():
         # --- count-in ---
         await pg.select_option("#inst", "piano")
         await pg.click("#met"); await pg.click("#cin"); await pg.click("#play")
-        await pg.wait_for_timeout(500)  # early in the count-in bar (2 s at 120 BPM): a slow machine decoding the piano must not run past it
+        try: await pg.wait_for_function("document.getElementById('cnt').textContent!==''", timeout=8000)  # Play first waits for the piano samples;
+        except Exception: pass                                                                            # a fixed wait ran past the bar on a slow CI machine
+        await pg.wait_for_timeout(300)
         ci = await pg.evaluate("[countMarks.length, seg.c0-ctx.currentTime]")
         check("count-in clicks scheduled, music starts later", ci[0] >= 2 and ci[1] > 0, f"marks {ci[0]}, music in {ci[1]:.2f}s")
         cn = await pg.evaluate("""()=>{const e=document.getElementById('cnt'),r=e.getBoundingClientRect(),l=document.getElementById('lanes').getBoundingClientRect();
