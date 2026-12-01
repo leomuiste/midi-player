@@ -1,27 +1,74 @@
 #!/usr/bin/env python3
-"""Headless UI smoke test for dist/index.html (needs: pip install playwright && playwright install chromium).
+"""Headless UI smoke test for dist/index.html, for one browser engine and one device profile.
 
-Checks: no JS errors, count-in, lane rows inside the piano roll (1, 4 and 8 lanes; 390 and 320 px wide),
-note buttons (current/next note, tap plays), solo/mute (gains + dimming), end of song stops playback.
-Screenshots go to tests/out_*.png. Exits non-zero if any check fails.
-Set CHROME=/path/to/chrome (or msedge.exe) to use a system browser instead of Playwright's Chromium.
+  BROWSER=chromium|firefox|webkit   (default chromium; webkit is Safari's engine)
+  PROFILE=phone|small|android|tablet|landscape|desktop   (default phone; see PROFILES)
+  CHROME=/path/to/chrome            (chromium only: use a system Chrome/Edge)
+
+Needs: pip install playwright && playwright install chromium firefox webkit.  Run every combination: tests/run_matrix.py.
+Checks layout, controls, drag/drop, tempo, unison, and real audio output (signal level and pitch per instrument).
+Screenshots go to tests/out_<browser>_<profile>_*.png. Exits non-zero if any check fails.
 """
 import asyncio, os, pathlib, sys
 from playwright.async_api import async_playwright
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # check names contain ♪ and −; some consoles aren't UTF-8
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PAGE = (ROOT / "dist/index.html").as_uri()
 OUT = ROOT / "tests"
+BROWSER = os.environ.get("BROWSER", "chromium")
+PROFILE = os.environ.get("PROFILE", "phone")
+PROFILES = {  # viewport in CSS px; touch profiles also get real touch taps
+    "phone":     dict(viewport={"width": 390, "height": 844}, device_scale_factor=3, has_touch=True, is_mobile=True),
+    "small":     dict(viewport={"width": 320, "height": 568}, device_scale_factor=2, has_touch=True, is_mobile=True),
+    "android":   dict(viewport={"width": 412, "height": 915}, device_scale_factor=2.625, has_touch=True, is_mobile=True),
+    "tablet":    dict(viewport={"width": 820, "height": 1180}, device_scale_factor=2, has_touch=True, is_mobile=True),
+    "landscape": dict(viewport={"width": 844, "height": 390}, device_scale_factor=3, has_touch=True, is_mobile=True),
+    "desktop":   dict(viewport={"width": 1280, "height": 800}, device_scale_factor=1),
+}
+W = PROFILES[PROFILE]["viewport"]["width"]
+shot = lambda name: str(OUT / f"out_{BROWSER}_{PROFILE}_{name}.png")
 fails = []
+
+# Playwright's WebKit build for Windows has no Web Audio. This stand-in gives the page an audio clock and inert nodes,
+# so layout, controls and transport logic can still be tested there. Sound checks are skipped (window.__fakeAudio).
+FAKE_AUDIO = """if(!window.AudioContext&&!window.webkitAudioContext){window.__fakeAudio=true;
+const P=v=>({value:v,setValueAtTime(x){this.value=x},linearRampToValueAtTime(x){this.value=x},exponentialRampToValueAtTime(x){this.value=x},setTargetAtTime(x){this.value=x}});
+const N=x=>Object.assign({connect(d){return d},disconnect(){},start(){},stop(){}},x);
+window.AudioContext=class{
+  constructor(){this.state='suspended';this.sampleRate=48000;this._t0=null;this.destination=N({})}
+  get currentTime(){return this._t0===null?0:(performance.now()-this._t0)/1000}
+  resume(){if(this._t0===null)this._t0=performance.now();this.state='running';return Promise.resolve()}
+  createGain(){return N({gain:P(1)})}
+  createOscillator(){return N({frequency:P(440),detune:P(0),setPeriodicWave(){}})}
+  createBiquadFilter(){return N({frequency:P(350),Q:P(1),type:'lowpass'})}
+  createDynamicsCompressor(){return N({})}
+  createBufferSource(){return N({playbackRate:P(1),buffer:null})}
+  createPeriodicWave(){return{}}
+  decodeAudioData(ab,ok){const b={sampleRate:48000,duration:6,length:288000,getChannelData(){return new Float32Array(2000).fill(0.5)}};if(ok)ok(b);return Promise.resolve(b)}
+}}"""
+
+# RMS level of the master output (a test-only AnalyserNode tapped off the master gain).
+RMS = """()=>{if(!window.__an){__an=ctx.createAnalyser();__an.fftSize=8192;master.connect(__an)}
+  const b=new Float32Array(2048);__an.getFloatTimeDomainData(b);let s=0;for(const x of b)s+=x*x;return Math.sqrt(s/b.length)}"""
+# Waits for the middle of a note, then returns [measured fundamental (Hz, strongest peak in 200-350 Hz), expected Hz, RMS].
+PITCH = """async()=>{if(!window.__an){__an=ctx.createAnalyser();__an.fftSize=8192;master.connect(__an)}__an.smoothingTimeConstant=0;
+  const t0=performance.now();let n=null;
+  while(performance.now()-t0<4000){const t=pos();n=song.notes.find(m=>t>m.start+0.25&&t<m.end-0.02);if(n)break;await new Promise(r=>setTimeout(r,10))}
+  if(!n)return null;const f=new Float32Array(__an.frequencyBinCount);__an.getFloatFrequencyData(f);const hz=ctx.sampleRate/__an.fftSize;
+  let k=Math.ceil(200/hz);for(let i=k;i*hz<=350;i++)if(f[i]>f[k])k=i;
+  const a=f[k-1],b=f[k],c=f[k+1],d=(a-c)/(2*(a-2*b+c)||1);
+  const tb=new Float32Array(2048);__an.getFloatTimeDomainData(tb);let s=0;for(const x of tb)s+=x*x;
+  return[(k+d)*hz,440*Math.pow(2,(n.n-69)/12),Math.sqrt(s/tb.length)]}"""
 
 def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (f"  ({detail})" if detail else ""))
     if not ok: fails.append(name)
 
-# Builds a type-0 MIDI file in the page with nch channels, 8 notes each, one every 0.5 s (synthetic lane-count tests).
+# Builds a type-0 MIDI file in the page with nch channels, cnt notes each (default 8), one every 0.5 s.
 # uni=true: every channel plays the same pitches at the same times (unison).
-MK_MIDI = """(nch,uni)=>{const vlq=v=>{const o=[v&127];while(v>>=7)o.unshift((v&127)|128);return o};
-  const ev=[];for(let c=0;c<nch;c++)for(let k=0;k<8;k++){const st=k*480,n=uni?60+(k%3):48+c*4+(k%3);ev.push([st,0x90|c,n,90],[st+400,0x80|c,n,0])}
+MK_MIDI = """(nch,uni,cnt=8)=>{const vlq=v=>{const o=[v&127];while(v>>=7)o.unshift((v&127)|128);return o};
+  const ev=[];for(let c=0;c<nch;c++)for(let k=0;k<cnt;k++){const st=k*480,n=uni?60+(k%3):48+c*4+(k%3);ev.push([st,0x90|c,n,90],[st+400,0x80|c,n,0])}
   ev.sort((a,b)=>a[0]-b[0]||a[3]-b[3]);const t=[];let last=0;for(const e of ev){t.push(...vlq(e[0]-last),e[1],e[2],e[3]);last=e[0]}
   t.push(0,0xFF,0x2F,0);const L=t.length;
   return new Uint8Array([0x4D,0x54,0x68,0x64,0,0,0,6,0,0,0,1,1,0xE0,0x4D,0x54,0x72,0x6B,L>>>24&255,L>>16&255,L>>8&255,L&255,...t]).buffer}"""
@@ -75,18 +122,29 @@ def check_geom(tag, g, lanes):
 
 async def main():
     async with async_playwright() as p:
-        kw = {"args": ["--autoplay-policy=no-user-gesture-required"]}
-        if os.environ.get("CHROME"): kw["executable_path"] = os.environ["CHROME"]
-        b = await p.chromium.launch(**kw)
-        pg = await b.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
+        kw = {}
+        if BROWSER == "chromium":
+            kw["args"] = ["--autoplay-policy=no-user-gesture-required"]
+            if os.environ.get("CHROME"): kw["executable_path"] = os.environ["CHROME"]
+        if BROWSER == "firefox": kw["firefox_user_prefs"] = {"media.autoplay.default": 0, "media.autoplay.blocking_policy": 0}
+        b = await getattr(p, BROWSER).launch(**kw)
+        prof = dict(PROFILES[PROFILE])
+        if BROWSER == "firefox": prof.pop("is_mobile", None)  # not supported by Firefox
+        touch = bool(prof.get("has_touch"))
+        cx = await b.new_context(**prof)
+        await cx.add_init_script(FAKE_AUDIO)
+        pg = await cx.new_page()
+        print(f"== {BROWSER} {b.version} / {PROFILE} {W}x{prof['viewport']['height']} @{prof['device_scale_factor']}x{' touch' if touch else ''} ==")
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
         await pg.goto(PAGE)
+        fake = await pg.evaluate("!!window.__fakeAudio")
+        if fake: print("NOTE this engine build has no Web Audio: using a stand-in audio clock, sound checks are skipped")
         if not await pg.evaluate("!!song"):
             n = await pg.evaluate('document.querySelectorAll(":disabled").length')
             check("no-song: controls disabled", n > 0 and await pg.evaluate('document.body.classList.contains("nosong")'), f"{n} disabled")
-            await pg.screenshot(path=str(OUT / "out_nosong.png"), full_page=True)
+            await pg.screenshot(path=shot("nosong"), full_page=True)
             check("no-song: header Open .mid hidden", not await pg.locator("label.open").is_visible())
             check("no-song: info button visible and usable, tempo buttons disabled",
                   await pg.locator("#infob").is_enabled() and await pg.locator("#infob").is_visible()
@@ -103,7 +161,9 @@ async def main():
             d = await pg.evaluate(DROP, ["dropped-4-lanes.mid", "audio/midi", 4])
             check("no-song: dropping a .mid on the roll opens it and enables controls",
                   d["highlighted"] and d["cleared"] and d["title"] == "dropped-4-lanes.mid" and d["rows"] == 4 and d["disabled"] == 0 and not d["nosong"], str(d))
-            check("no JS errors", not errs, str(errs)); await b.close(); return
+            # no built-in song (the public build, CI): run everything below on a synthetic 4-lane, 20 s song
+            await pg.reload()
+            await pg.evaluate(f"load(({MK_MIDI})(4,false,40),'synthetic-4-lanes.mid')")
 
         # --- icons: all three embedded data URIs decode as images of the right size ---
         ic = await pg.evaluate("""async()=>Promise.all([...document.querySelectorAll('link[rel=icon],link[rel=apple-touch-icon]')].map(l=>new Promise(r=>{
@@ -114,7 +174,7 @@ async def main():
         # --- layout with the built-in song ---
         check("song loaded: header Open .mid visible, roll tap layer gone",
               await pg.locator("label.open").is_visible() and not await pg.locator("label.pick").is_visible())
-        check_geom("390px song", await pg.evaluate(GEOM), await pg.evaluate("laneChans().length"))
+        check_geom(f"{W}px song", await pg.evaluate(GEOM), await pg.evaluate("laneChans().length"))
 
         # --- count-in ---
         await pg.select_option("#inst", "piano")
@@ -125,7 +185,7 @@ async def main():
         cn = await pg.evaluate("""()=>{const e=document.getElementById('cnt'),r=e.getBoundingClientRect(),l=document.getElementById('lanes').getBoundingClientRect();
           return{txt:e.textContent,dx:(r.left+r.right)/2-document.documentElement.clientWidth/2,abovePanel:+getComputedStyle(e).zIndex>+getComputedStyle(document.getElementById('lanes')).zIndex}}""")
         check("count-in number shows, centred on the page, above the lane panel", cn["txt"].isdigit() and abs(cn["dx"]) < 1 and cn["abovePanel"], str(cn))
-        await pg.screenshot(path=str(OUT / "out_countin.png"), clip={"x": 0, "y": 0, "width": 390, "height": 400})
+        await pg.screenshot(path=shot("countin"))
         await pg.wait_for_timeout(int(ci[1] * 1000) + 300)
         check("count-in number disappears when the music starts", await pg.evaluate("document.getElementById('cnt').textContent") == "")
         await pg.click("#play")  # pause
@@ -152,33 +212,105 @@ async def main():
         # --- solo / mute while playing ---
         await pg.select_option("#inst", "synth")
         await pg.evaluate("offset=0"); await pg.click("#play"); await pg.wait_for_timeout(300)
-        # lanes: per-lane UI state; voices: every live voice's gain must be 1 iff any of its lanes is audible
-        state = """()=>{const now=ctx.currentTime,lv=live.filter(v=>v.end>now);
+        # lanes: per-lane UI state; voices: the gain of every voice sounding right now must be 1 iff any of its lanes is audible.
+        # Only sounding voices count: Chromium stops updating the gain readback of a node whose note hasn't started or has ended.
+        state = """()=>{const now=ctx.currentTime,lv=live.filter(v=>ctxOf(v.members[0].start)<now-0.05&&v.end-1>now+0.05);
           return{lanes:laneChans().map(c=>({c,aud:audible(c),off:document.querySelector(`.lane[data-ch="${c}"]`).classList.contains('off'),
             s:document.querySelector(`.lane[data-ch="${c}"] .s`).classList.contains('on'),m:document.querySelector(`.lane[data-ch="${c}"] .m`).classList.contains('on')})),
           nLive:lv.length,wrong:lv.filter(v=>Math.abs(v.g.gain.value-(v.members.some(m=>audible(m.ch))?1:0))>0.05).length}}"""
+        async def lane_state():  # between two short notes nothing sounds for a moment: look again
+            for _ in range(5):
+                st = await pg.evaluate(state)
+                if st["nLive"]: break
+                await pg.wait_for_timeout(110)
+            return st
         await pg.click(".lane:nth-child(1) .s"); await pg.wait_for_timeout(300)
-        st = await pg.evaluate(state); L = st["lanes"]
+        st = await lane_state(); L = st["lanes"]
         check("solo lane 1: only lane 1 audible, others dimmed, voice gains follow", L[0]["aud"] and L[0]["s"] and not L[0]["off"]
               and all(not x["aud"] and x["off"] for x in L[1:]) and st["nLive"] > 0 and st["wrong"] == 0,
               f"{[(x['aud'], x['off']) for x in L]}, {st['nLive']} live voices, {st['wrong']} wrong gains")
-        await pg.screenshot(path=str(OUT / "out_solo.png"), clip={"x": 0, "y": 0, "width": 390, "height": 420})
+        await pg.screenshot(path=shot("solo"))
         await pg.click(".lane:nth-child(1) .s"); await pg.click(".lane:nth-child(2) .m"); await pg.wait_for_timeout(300)
-        st = await pg.evaluate(state); L = st["lanes"]
+        st = await lane_state(); L = st["lanes"]
         check("mute lane 2: lane 2 silent and dimmed, others audible, voice gains follow", not L[1]["aud"] and L[1]["m"] and L[1]["off"]
               and all(x["aud"] and not x["off"] for i, x in enumerate(L) if i != 1) and st["nLive"] > 0 and st["wrong"] == 0,
               f"{[(x['aud'], x['off']) for x in L]}, {st['nLive']} live voices, {st['wrong']} wrong gains")
         await pg.click("#play")
-        await pg.screenshot(path=str(OUT / "out_390.png"), full_page=True)
+        await pg.screenshot(path=shot("page"), full_page=True)
         await pg.click("#reset")
         st = await pg.evaluate(state)
         check("Reset clears solo/mute", not any(x["off"] or x["s"] or x["m"] for x in st["lanes"]))
+
+        # --- real sound: the master output carries signal, muting every lane silences it ---
+        if not fake:
+            await pg.evaluate("prevOut&&prevOut.disconnect()")  # the ♪ All chord from the note-button checks may still ring
+            await pg.evaluate("offset=0"); await pg.click("#play"); await pg.evaluate(RMS)  # first call attaches the meter
+            await pg.wait_for_timeout(700)
+            loud = max([await pg.evaluate(RMS) for _ in range(3)])
+            for i in range(await pg.evaluate("laneChans().length")): await pg.click(f".lane:nth-child({i + 1}) .m")
+            await pg.wait_for_timeout(600)
+            quiet = max([await pg.evaluate(RMS) for _ in range(3)])
+            check("sound: playing produces signal; muting every lane silences it", loud > 0.003 and quiet < loud * 0.05, f"RMS playing {loud:.4f}, all muted {quiet:.5f}")
+            await pg.click("#reset"); await pg.wait_for_timeout(500)
+            back = max([await pg.evaluate(RMS) for _ in range(3)])
+            check("sound: Reset brings it back while playing", back > 0.003, f"RMS {back:.4f}")
+
+            # --- the audio clock gets interrupted (phone call, lock screen): pause in place, Play resumes ---
+            await pg.wait_for_timeout(600)
+            await pg.evaluate("ctx.suspend()"); await pg.wait_for_timeout(300)
+            it = await pg.evaluate("[playing,offset,document.getElementById('play').textContent]")
+            check("interrupted audio pauses at the current position", it[0] is False and it[1] > 0.5 and "Play" in it[2], str(it))
+            await pg.click("#play"); await pg.wait_for_timeout(400)
+            it2 = await pg.evaluate("[playing,ctx.state,pos()]")
+            check("Play after an interruption resumes from there", it2[0] and it2[1] == "running" and it2[2] > it[1], str(it2))
+            await pg.click("#play")
+        # --- background tab: timers slow down, so the scheduler looks further ahead ---
+        await pg.evaluate("offset=0"); await pg.click("#play"); await pg.wait_for_timeout(300)
+        bg = await pg.evaluate("""()=>{const lead=()=>ni?song.groups[ni-1].start-pos():0,a=lead();
+          Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));
+          const b=lead();delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));return[a,b,playing]}""")
+        check("hidden page: notes are scheduled further ahead (1.5 s+), playback continues", bg[0] < 0.6 and bg[1] > 1.5 and bg[2], f"lead {bg[0]:.2f}s visible, {bg[1]:.2f}s hidden")
+        await pg.click("#stop")
+
+        # --- keyboard: Space/Enter work on the buttons; tempo steps once per key press ---
+        b0 = await pg.evaluate("bpm")
+        await pg.focus("#tup"); await pg.keyboard.press("Enter")
+        k1 = await pg.evaluate("[bpm,speed===bpm/song.bpm]")
+        await pg.click("#tup"); await pg.focus("#tup"); await pg.keyboard.press("Enter")  # Safari doesn't focus a button on click
+        k2 = await pg.evaluate("bpm")
+        check("keyboard: Enter on + adds exactly 1; a click then Enter adds exactly 2 more", k1 == [b0 + 1, True] and k2 == b0 + 3, f"{b0} -> {k1[0]} -> {k2}")
+        await pg.click("#bpm")
+        await pg.focus("#play"); await pg.keyboard.press("Space"); await pg.wait_for_timeout(300)
+        kp = await pg.evaluate("playing"); await pg.keyboard.press("Space"); await pg.wait_for_timeout(100)
+        check("keyboard: Space on Play starts and pauses", kp and not await pg.evaluate("playing"))
+        await pg.click("#stop")
+
+        # --- real touch taps (touch profiles): one tap = one action, no page zoom on quick double taps ---
+        if touch:
+            b0 = await pg.evaluate("bpm")
+            await pg.tap("#tup"); await pg.wait_for_timeout(150)
+            t1 = await pg.evaluate("bpm")
+            await pg.tap("#tdn"); await pg.wait_for_timeout(150)
+            check("touch: a tap on + adds exactly 1 BPM, a tap on - takes it back", t1 == b0 + 1 and await pg.evaluate("[bpm,speed]") == [b0, 1], f"{b0} -> {t1}")
+            await pg.tap(".lane:nth-child(1) .s"); s1 = await pg.evaluate("solo.size")
+            await pg.tap(".lane:nth-child(1) .s"); await pg.tap(".lane:nth-child(1) .s"); await pg.tap(".lane:nth-child(1) .s")
+            zs = await pg.evaluate("[solo.size,window.visualViewport?visualViewport.scale:1]")
+            check("touch: S toggles on each tap; quick repeated taps don't zoom the page", s1 == 1 and zs == [0, 1], f"solo {s1} -> {zs[0]}, zoom {zs[1]}")
+            await pg.tap("#play"); await pg.wait_for_timeout(400)
+            tp = await pg.evaluate("playing"); await pg.tap("#play"); await pg.wait_for_timeout(100)
+            check("touch: tapping Play starts, tapping again pauses", tp and not await pg.evaluate("playing"))
+            await pg.tap(".lane:nth-child(2) .pt"); await pg.wait_for_timeout(100)
+            await pg.tap("#infob"); await pg.wait_for_timeout(150); io = await pg.evaluate("about.open")
+            await pg.tap("#about .dh button"); await pg.wait_for_timeout(150)
+            check("touch: info opens and closes by tap", io and not await pg.evaluate("about.open"))
+            await pg.click("#stop")
 
         # --- end of song stops playback ---
         await pg.evaluate("(()=>{offset=song.duration-1})()"); await pg.click("#play"); await pg.wait_for_timeout(2500)
         check("stops at end", await pg.evaluate("!playing && offset===0"))
 
         # --- drag the roll to move through the song ---
+        await pg.evaluate("scrollTo(0,0)")  # mouse sequences use fixed coordinates: keep the roll and timeline in view
         box = await pg.locator("#roll").bounding_box()
         y = box["y"] + box["height"] / 2
         lw, pxs = await pg.evaluate("[laneW,(cv.clientWidth-laneW)/AHEAD]")  # px per second
@@ -195,9 +327,10 @@ async def main():
         o2 = await pg.evaluate("offset")
         check("drag right moves back", abs(o2 - (o - 60 / pxs)) < 0.05, f"offset {o2:.2f}")
         await pg.evaluate("offset=0.5;draw()")
-        await drag_roll(box["x"] + lw + 10, 200)
+        await drag_roll(box["x"] + lw + 10, min(200, box["width"] - lw - 20))  # stay inside the window
         check("dragging back stops at the start", await pg.evaluate("offset") == 0)
         await pg.evaluate("offset=2;draw()"); await pg.click("#play"); await pg.wait_for_timeout(400)
+        await pg.evaluate("scrollTo(0,0)")  # clicking Play can scroll a short viewport
         await pg.mouse.click(box["x"] + box["width"] - 60, y); await pg.wait_for_timeout(100)
         check("a tap on the roll doesn't pause playback", await pg.evaluate("playing"))
         before = await pg.evaluate("pos()")
@@ -223,7 +356,7 @@ async def main():
               by_ == ["Made by Leo Muiste with some help from Claude Code.", True], str(by_))
         check("info window: no Play/Stop, Metronome or Sound titles, not iPhone-specific",
               not any(h in hs[0] for h in ("Play and Stop", "Metronome and Count-in", "Sound")) and not hs[1], str(hs))
-        await pg.screenshot(path=str(OUT / "out_info.png"))
+        await pg.screenshot(path=shot("info"))
         await pg.click("#about .dh button"); await pg.wait_for_timeout(100)
         check("✕ closes the info window", not await pg.evaluate("about.open"))
         await pg.click("#infob"); await pg.mouse.click(5, 5); await pg.wait_for_timeout(100)
@@ -246,6 +379,7 @@ async def main():
         check("tap + adds 1 BPM and changes speed", st[0] == orig + 1 and abs(st[1] - (orig + 1) / st[2]) < 1e-9 and st[3] == f"{orig + 1}BPM", str(st))
         await pg.click("#tdn")
         check("tap − takes it back to exactly the original speed", await pg.evaluate("[bpm,speed]") == [orig, 1])
+        await pg.evaluate("document.getElementById('tup').scrollIntoView({block:'center'})")
         tb = await pg.locator("#tup").bounding_box()
         await pg.mouse.move(tb["x"] + tb["width"] / 2, tb["y"] + tb["height"] / 2); await pg.mouse.down()
         await pg.wait_for_timeout(2000)
@@ -272,7 +406,7 @@ async def main():
         check("unison: 4 lanes on the same note are grouped into one voice each", u["groups"] * 4 == u["notes"] and set(u["members"]) == {4}, str(u))
         check("unison: each onset is played once, not 4 times", u["calls"] >= 2 and u["calls"] == u["unique"], f"{u['calls']} voices started for {u['calls']} onsets")
         await pg.click(".lane:nth-child(1) .m"); await pg.wait_for_timeout(250)
-        st = await pg.evaluate(state)
+        st = await lane_state()
         check("unison: muting one of the lanes keeps the shared note sounding",
               st["nLive"] > 0 and st["wrong"] == 0 and await pg.evaluate("live.filter(v=>v.end>ctx.currentTime).some(v=>v.g.gain.value>0.95)"))
         await pg.click("#play"); await pg.click("#reset")
@@ -280,7 +414,20 @@ async def main():
         check("unison: ♪ All plays a shared pitch once", await pg.evaluate("calls.length") == 1, str(await pg.evaluate("calls.length")))
         await pg.evaluate("()=>{voice=origVoice}")
 
+        # --- every instrument plays the right pitch at a sane level (measured from the output, 4 lanes in unison) ---
+        if not fake:
+            await pg.evaluate(f"load(({MK_MIDI})(4,true,16),'unison-4.mid')")
+            for name in ("synth", "piano", "organ", "choir"):
+                await pg.select_option("#inst", name); await pg.evaluate("offset=0"); await pg.click("#play")
+                m = await pg.evaluate(PITCH); await pg.click("#stop"); await pg.wait_for_timeout(250)
+                ok = m is not None and abs(m[0] - m[1]) / m[1] < 0.02 and 0.003 < m[2] < 0.7
+                check(f"sound: {name} plays the right pitch at a sane level", ok,
+                      "no note found" if m is None else f"measured {m[0]:.1f} Hz, expected {m[1]:.1f} Hz, RMS {m[2]:.3f}")
+            await pg.select_option("#inst", "synth")
+            await pg.evaluate(f"load(({MK_MIDI})(4,true),'unison-4.mid')")
+
         # --- timeline: knob, tap and drag (paused and playing), larger touch target ---
+        await pg.evaluate("document.getElementById('bar').scrollIntoView({block:'center'})")
         bb = await pg.locator("#bar").bounding_box(); by = bb["y"] + bb["height"] / 2; dur = await pg.evaluate("song.duration")
         bx = lambda f: bb["x"] + bb["width"] * f
         await pg.evaluate("halt();offset=0;draw()")
@@ -306,7 +453,7 @@ async def main():
         check("Play/Stop row has just Play and Stop, 44 px tall", rr == [2, 44, 44, True], str(rr))
         await pg.evaluate("offset=5;draw()"); await pg.click("#play"); await pg.wait_for_timeout(300); await pg.click("#stop")
         check("Stop stops and goes back to the start", await pg.evaluate("[offset,playing]") == [0, False])
-        await pg.screenshot(path=str(OUT / "out_controls.png"), clip={"x": 0, "y": 360, "width": 390, "height": 260})
+        await pg.screenshot(path=shot("controls"))
 
         # --- drop a file on the roll ---
         d = await pg.evaluate(DROP, ["dropped-3-lanes.mid", "audio/midi", 3])
@@ -321,9 +468,43 @@ async def main():
                 await pg.evaluate(f"load(({MK_MIDI})({n}),'synthetic-{n}-lanes.mid')")
                 await pg.wait_for_timeout(100)
                 check_geom(f"{w}px {n} lanes", await pg.evaluate(GEOM), n)
-                await pg.screenshot(path=str(OUT / f"out_{w}_{n}lanes.png"), clip={"x": 0, "y": 0, "width": w, "height": 480})
+                await pg.screenshot(path=shot(f"{w}_{n}lanes"))
+
+        # --- fonts: buttons and the dropdown use the page font (engines differ in their default for form controls) ---
+        ff = await pg.evaluate("""()=>{const f=e=>getComputedStyle(e).fontFamily,b=f(document.body);
+          return[b,[...document.querySelectorAll('button,select,label.btn')].filter(e=>f(e)!==b).map(e=>e.id||e.className||e.textContent)]}""")
+        check("buttons and the Sound dropdown use the page font", not ff[1], str(ff))
+
+        # --- info window opens without a focus ring on the close button ---
+        await pg.click("#infob"); await pg.wait_for_timeout(100)
+        fr = await pg.evaluate("[document.activeElement===about,getComputedStyle(about.querySelector('.dh button')).outlineStyle]")
+        check("info window takes focus itself (no focus ring on the close button)", fr[0] and fr[1] == "none", str(fr))
+        await pg.keyboard.press("Escape"); await pg.wait_for_timeout(100)
+        check("Esc closes the info window", not await pg.evaluate("about.open"))
+        check("no device check without ?debug", await pg.evaluate("!document.querySelector('.dbg')"))
 
         check("no JS errors", not errs, str(errs))
+
+        # --- device check (?debug): the built-in self-test for real phones runs to the end and reports sane numbers ---
+        await pg.goto(PAGE + "?debug")
+        if not await pg.evaluate("!!song"): await pg.evaluate(f"load(({MK_MIDI})(4,false,40),'synthetic-4-lanes.mid')")
+        await pg.click("#infob"); await pg.click("#dbgrun")
+        try: await pg.wait_for_function("document.getElementById('dbgout').textContent.includes('done')", timeout=20000)
+        except Exception: pass
+        rpt = await pg.evaluate("document.getElementById('dbgout').textContent")
+        got = dict(l.split(": ", 1) for l in rpt.splitlines() if ": " in l)
+        if fake:
+            check("device check: runs and reports missing audio pieces instead of breaking", "done" in rpt and "browser" in got, rpt[-200:])
+        else:
+            clock = float(got.get("clock", "0").split()[0])
+            pit = {k: float(got[k].split()[0]) for k in ("synth", "piano", "organ", "choir") if k in got}
+            lvl = {k: float(got[k].split("level ")[1]) for k in pit}
+            check("device check: finishes, audio clock runs at real time", "done" in rpt and "CHECK FAILED" not in rpt and 0.95 < clock < 1.05, f"clock {clock}")
+            check("device check: all four instruments measured at middle C with a sane level",
+                  len(pit) == 4 and all(abs(v - 261.63) / 261.63 < 0.02 for v in pit.values()) and all(0.003 < v < 0.7 for v in lvl.values()), f"{pit} {lvl}")
+            check("device check: piano decoded, no errors reported", "30 samples" in got.get("piano samples", "") and got.get("errors") == "none", f"{got.get('piano samples')} | errors: {got.get('errors')}")
+        (OUT / f"out_{BROWSER}_{PROFILE}_devicecheck.txt").write_text(rpt, encoding="utf-8")
+        check("no JS errors (device check page)", not errs, str(errs))
         await b.close()
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ and, optionally, one built-in song.
   python build.py --song assets/songs/x.mid    # different built-in song
   python build.py --no-song                    # no built-in song; users open their own .mid
 """
-import argparse, base64, glob, json, os
+import argparse, base64, datetime, glob, json, os
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
@@ -28,6 +28,7 @@ if not a.no_song:
 b64 = lambda p: base64.b64encode(open(os.path.join(ROOT, "assets/icon", p), "rb").read()).decode()
 for k, v in {"__PIANO__": json.dumps(piano, separators=(",", ":")),
              "__SONG_B64__": song_b64, "__SONG_NAME__": song_name,
+             "__BUILD__": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
              "__ICON_SVG__": b64("icon.svg"), "__ICON_PNG__": b64("icon-32.png"), "__APPLE_ICON__": b64("apple-touch-180.png")}.items():
     assert t.count(k) == 1, k
     t = t.replace(k, v)

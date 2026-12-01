@@ -1,0 +1,36 @@
+name: Browser tests
+
+# Manual only (Actions tab -> Browser tests -> Run workflow, or `gh workflow run tests.yml`).
+# Runs the UI suite on the public (no-song) build with a synthetic song.
+# macOS WebKit is the closest automated stand-in for Safari: unlike Playwright's Windows WebKit, it has Web Audio.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, engines: "webkit" }
+          - { os: ubuntu-latest, engines: "chromium,firefox,webkit" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps ${{ matrix.os == 'macos-latest' && 'webkit' || 'chromium firefox webkit' }}
+      - run: python build.py --no-song
+      - run: python tests/run_matrix.py ${{ matrix.engines }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output-${{ matrix.os }}
+          path: |
+            tests/out_matrix_*.log
+            tests/out_*.png

@@ -11,28 +11,31 @@
 <style>
 :root{--bg:#111316;--fg:#e9ecef;--mut:#8a929b;--acc:#4fb3ff;--card:#1b1e23;--b:34px}
 @media (max-width:360px){:root{--b:30px}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px -apple-system,system-ui,sans-serif;display:flex;justify-content:center}
+/* touch-action:manipulation = no double-tap zoom when tapping buttons quickly (iOS); specific elements override it below */
+*{box-sizing:border-box;touch-action:manipulation}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px -apple-system,system-ui,sans-serif;display:flex;justify-content:center;-webkit-tap-highlight-color:transparent}
 /* safe-area padding: some browsers (seen: Brave on iPhone) draw the page under the status bar; env() is 0 where they don't */
-main{width:100%;max-width:520px;padding:max(20px,calc(env(safe-area-inset-top) + 8px)) max(16px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+main{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;width:100%;max-width:520px;padding:max(20px,calc(env(safe-area-inset-top) + 8px)) max(16px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 header{display:flex;align-items:center;gap:8px}
 .ib{flex:none;width:38px;height:38px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center}
 .ib svg{width:22px;height:22px}
 h1{flex:1;min-width:0;font-size:20px;margin:4px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #info{color:var(--mut);font-size:13px;margin-bottom:12px;min-height:1.2em}
+button,select{font-family:inherit} /* form controls don't inherit the font by default; some engines fall back to a serif */
 button,label.btn{flex:1;border:0;border-radius:12px;padding:14px 0;font-size:17px;font-weight:600;background:var(--card);color:var(--fg);text-align:center;cursor:pointer}
 label.open{flex:none;padding:9px 14px;font-size:15px;border-radius:10px}
 input[type=file]{display:none}
 /* piano roll; the lane panel sits on its left edge, the playhead at the panel's right edge */
 .roll{position:relative;display:flex;min-height:220px;background:var(--card);border-radius:12px;overflow:hidden}
-.roll canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y}
+.roll canvas{position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;display:block;touch-action:pan-y}
 body:not(.nosong) .roll canvas{cursor:grab}
 .roll.scrub canvas{cursor:grabbing}
 /* count-in number: centred on the page (= the roll's centre), above the lane panel */
 #cnt{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;pointer-events:none;font:bold 64px -apple-system,system-ui,sans-serif;color:rgba(255,255,255,.92);text-shadow:0 2px 12px rgba(0,0,0,.6)}
 #cnt:empty{display:none}
 /* a file held over the roll */
-.roll.drop::after{content:"Drop to open";position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:#1c2a37;border:2px dashed var(--acc);border-radius:12px;font-weight:600;pointer-events:none}
+.roll.drop::after{content:"Drop to open";position:absolute;top:0;left:0;right:0;bottom:0;z-index:2;display:flex;align-items:center;justify-content:center;background:#1c2a37;border:2px dashed var(--acc);border-radius:12px;font-weight:600;pointer-events:none}
 #lanes{position:relative;z-index:1;display:flex;flex-direction:column;gap:4px;padding:6px 6px 6px 6px;background:rgba(8,10,13,.55);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
 #lanes:empty{display:none}
 .lane{display:flex;align-items:center;gap:4px}
@@ -61,12 +64,14 @@ body:not(.nosong) .roll canvas{cursor:grab}
 .row{display:flex;align-items:center;gap:10px;margin-top:16px;color:var(--mut);font-size:14px}
 .row select{flex:1;background:var(--card);color:var(--fg);border:0;border-radius:10px;padding:10px;font-size:16px;-webkit-appearance:none;appearance:none;padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238a929b' stroke-width='2' fill='none'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
 /* tempo: − [BPM] + ; tap = ±1, hold = repeat */
-.tempo button.st{flex:none;width:56px;padding:9px 0;font-size:24px;line-height:1;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.tempo button.st{flex:none;width:56px;padding:9px 0;font-size:24px;line-height:1;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none}
 .tsel{flex:1;display:flex;justify-content:center;gap:6px}
 #bpm{flex:none;width:104px;padding:9px 0;font-size:20px;font-variant-numeric:tabular-nums;background:none}
 #bpm small{font-size:12px;font-weight:500;color:var(--mut);margin-left:4px}
 /* info window */
 dialog{width:min(480px,calc(100% - 32px));max-height:calc(100% - 48px);padding:0;border:0;border-radius:16px;background:var(--card);color:var(--fg)}
+dialog:not([open]){display:none}
+dialog:focus{outline:none}
 dialog::backdrop{background:rgba(0,0,0,.6)}
 .dh{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 6px 18px;position:sticky;top:0;background:var(--card)}
 .dh h2{font-size:18px;margin:0}
@@ -79,13 +84,16 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .db .credit{margin-top:16px;padding-top:12px;border-top:1px solid #2a2f36;color:var(--mut);font-size:12px}
 .db a{color:var(--acc)}
 .db .by{margin-top:4px;color:var(--mut);font-size:12px}
+/* device check (only with ?debug in the address) */
+.dbg button{padding:8px 14px;font-size:14px;background:#2a2f36;margin:8px 6px 0 0}
+.dbg pre{white-space:pre-wrap;word-break:break-word;font:12px ui-monospace,Menlo,Consolas,monospace;margin:10px 0 0;color:var(--fg)}
 /* before a song is loaded: everything but Open .mid is greyed, blurred and inert */
 .ns{transition:opacity .25s,filter .25s}
 .nosong .ns{opacity:.3;filter:grayscale(1) blur(1px);pointer-events:none}
 /* with no song, the empty roll is the open button (tap/click or drop); the header's Open .mid appears once a song is loaded */
 .nosong label.open{visibility:hidden}
 .nosong .roll{border:2px dashed #3a414a}
-label.pick{position:absolute;inset:0;z-index:1;cursor:pointer;display:none}
+label.pick{position:absolute;top:0;left:0;right:0;bottom:0;z-index:1;cursor:pointer;display:none}
 .nosong label.pick{display:block}
 </style>
 </head>
@@ -111,7 +119,7 @@ label.pick{position:absolute;inset:0;z-index:1;cursor:pointer;display:none}
 </div>
 <div class="row ns"><select id="inst" aria-label="Sound"><option value="synth">Synth</option><option value="piano">Piano</option><option value="organ">Organ</option><option value="choir">Choir "Ooh"</option></select></div>
 </main>
-<dialog id="about" aria-labelledby="abouth">
+<dialog id="about" aria-labelledby="abouth" tabindex="-1">
   <div class="dh"><h2 id="abouth">How to use</h2><form method="dialog"><button class="ib" aria-label="Close">✕</button></form></div>
   <div class="db">
     <h3>Open a song</h3>
@@ -134,6 +142,7 @@ label.pick{position:absolute;inset:0;z-index:1;cursor:pointer;display:none}
 <script>
 const EMBED="__SONG_B64__"; // optional built-in song (base64 .mid); empty = none
 const EMBED_NAME="__SONG_NAME__";
+const BUILD="__BUILD__"; // build time (UTC), shown in the device check
 // Salamander Grand Piano (Alexander Holm, CC BY 3.0) — one sample every minor third, mono, 6 s
 const PIANO=__PIANO__;
 
@@ -201,10 +210,18 @@ const MASTER_GAIN=0.7; // fixed; phones have their own volume control
 const freq=n=>440*Math.pow(2,(n-69)/12);
 function ensureCtx(){
   if(ctx)return;
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)throw Error("This browser can't play sound (no Web Audio).");
   try{if(navigator.audioSession)navigator.audioSession.type="playback"}catch(e){}
-  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  ctx=new AC();
   comp=ctx.createDynamicsCompressor();comp.connect(ctx.destination);
   master=ctx.createGain();master.gain.value=MASTER_GAIN;master.connect(comp);
+  ctx.onstatechange=audioInterrupted;
+}
+// Makes sure the audio context exists and is running (must be called from a tap). false = no sound possible; says why.
+function audioReady(){
+  try{ensureCtx();const r=ctx.resume();if(r&&r.catch)r.catch(()=>{});return true}
+  catch(e){$("info").textContent=e.message;return false}
 }
 let inst="synth";
 const LEVEL={synth:1,piano:1.15,organ:1.6,choir:0.9}; // loudness-matched to synth (piano trimmed below)
@@ -309,18 +326,18 @@ function startAt(c0,s0){
 }
 function pump(){
   if(!playing||seg.done)return;
-  const end=song.duration,upto=Math.min(seg.s0+(ctx.currentTime+0.3-seg.c0)*speed,end);
+  const ahead=document.hidden?2.5:0.3; // background tabs run timers about once a second
+  const end=song.duration,upto=Math.min(seg.s0+(ctx.currentTime+ahead-seg.c0)*speed,end);
   while(ni<song.groups.length&&song.groups[ni].start<upto){const g=song.groups[ni++];playGroup(g,ctxOf(g.start),groupEnd(g))}
   while(bi<song.beats.length&&song.beats[bi].s<upto){const b=song.beats[bi++];if(metOn)click(ctxOf(b.s),b.acc,metG)}
   if(upto>=end){seg.done=true;seg.endC=ctxOf(end)}
 }
 async function play(countIn){
   if(!song||playing||starting)return;
+  if(!audioReady())return;
   starting=true;
-  try{
-    ensureCtx();ctx.resume();
-    if(inst==="piano"&&!pianoBufs){$("info").textContent="Loading piano…";await loadPiano();showInfo()}
-  }catch(e){$("info").textContent="Couldn't load piano: "+e.message;starting=false;return}
+  try{if(inst==="piano"&&!pianoBufs){$("info").textContent="Loading piano…";await loadPiano();showInfo()}}
+  catch(e){$("info").textContent="Couldn't load piano: "+(e&&e.message||e);starting=false;return}
   starting=false;
   if(offset>=song.duration-1e-6)offset=0;
   curOut=ctx.createGain();curOut.connect(master);
@@ -330,13 +347,34 @@ async function play(countIn){
     for(let i=0;i<b.num;i++){const t=c0+i*b.beat/speed;click(t,i===0,metG);countMarks.push(t)}
     c0+=b.num*b.beat/speed}
   startAt(c0,offset);
-  playing=true;playBtn.textContent="❚❚ Pause";pump();timer=setInterval(pump,25);tick();
+  playing=true;playT=performance.now();playBtn.textContent="❚❚ Pause";pump();timer=setInterval(pump,25);tick();wakeOn();
 }
 function halt(){
   clearInterval(timer);
   if(curOut){const o=curOut;o.gain.setTargetAtTime(0,ctx.currentTime,0.01);setTimeout(()=>o.disconnect(),150);curOut=null}
-  playing=false;playBtn.textContent="▶ Play";cancelAnimationFrame(raf);
+  playing=false;playBtn.textContent="▶ Play";cancelAnimationFrame(raf);wakeOff();
 }
+// Phones interrupt or suspend the audio clock (a call, Siri, locking the phone, leaving the browser; iOS state "interrupted").
+// The clock then stands still while the page says "playing". Pause at the current spot instead; Play carries on from there.
+let playT=0;
+function audioInterrupted(){
+  if(playing&&ctx.state!=="running"&&performance.now()-playT>1000){offset=pos();halt();draw()}
+}
+// Keep the screen on while playing: when a phone auto-locks, the browser stops the sound. Released on pause/stop.
+let wake=null;
+async function wakeOn(){
+  try{if(!navigator.wakeLock||wake||document.hidden)return;
+    const w=await navigator.wakeLock.request("screen");
+    if(!playing||wake){w.release().catch(()=>{});return}
+    wake=w;w.addEventListener("release",()=>{if(wake===w)wake=null});
+  }catch(e){}
+}
+function wakeOff(){if(wake){const w=wake;wake=null;w.release().catch(()=>{})}}
+document.addEventListener("visibilitychange",()=>{
+  if(!playing)return;
+  if(document.hidden)pump(); // schedule further ahead before timers get throttled
+  else{audioInterrupted();if(playing)wakeOn()} // the wake lock is dropped whenever the page is hidden
+});
 function pos(){
   if(!playing)return offset;
   const now=ctx.currentTime;if(now<seg.c0)return seg.s0;
@@ -357,8 +395,7 @@ let laneNotes={};
 function nextNote(c,s){const ns=laneNotes[c];if(!ns||!ns.length)return null;for(const n of ns)if(n.end>s+0.01)return n;return ns[0]}
 let prevOut=null;
 async function preview(list){
-  if(!list.length)return;
-  ensureCtx();ctx.resume();
+  if(!list.length||!audioReady())return;
   if(inst==="piano"&&!pianoBufs){try{$("info").textContent="Loading piano…";await loadPiano();showInfo()}catch(e){return}}
   if(prevOut){const o=prevOut;o.gain.setTargetAtTime(0,ctx.currentTime,0.02);setTimeout(()=>o.disconnect(),200)}
   const out=ctx.createGain();out.connect(master);prevOut=out;
@@ -444,8 +481,10 @@ function setReady(on){
 }
 playBtn.onclick=()=>{if(playing){offset=pos();halt();draw()}else play(true)};
 $("stop").onclick=()=>{halt();offset=0;draw()};
-$("file").onchange=e=>{const f=e.target.files[0];if(f)f.arrayBuffer().then(b=>load(b,f.name));e.target.value=""};
-$("inst").onchange=e=>{const v=e.target.value;if(v==="piano"){ensureCtx();loadPiano().catch(()=>{})}restart(()=>{inst=v})};
+const readFile=f=>f.arrayBuffer?f.arrayBuffer():new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsArrayBuffer(f)});
+const openFile=f=>readFile(f).then(b=>load(b,f.name),e=>{$("info").textContent="Couldn't read file: "+(e&&e.message||e)});
+$("file").onchange=e=>{const f=e.target.files[0];if(f)openFile(f);e.target.value=""};
+$("inst").onchange=e=>{const v=e.target.value;if(v==="piano"&&audioReady())loadPiano().catch(()=>{});restart(()=>{inst=v})};
 $("met").onclick=e=>{metOn=!metOn;e.currentTarget.classList.toggle("on",metOn)};
 $("cin").onclick=e=>{cinOn=!cinOn;e.currentTarget.classList.toggle("on",cinOn)};
 
@@ -460,18 +499,19 @@ function applyTempo(){if(!song)return;const s=bpm===origBpm()?1:bpm/song.bpm;
   if(s!==speed)restart(()=>{speed=s});$("dur").textContent=fmt(song.duration/speed)}
 function stepTempo(d){const v=Math.min(Math.floor(song.bpm*1.5),Math.max(Math.ceil(song.bpm*0.5),bpm+d));if(v!==bpm){bpm=v;tempoLabel()}}
 function holdStop(){if(!hold)return;clearTimeout(hold);hold=null;applyTempo()}
-for(const[id,d]of[["tdn",-1],["tup",1]]){const b=$(id);
-  b.addEventListener("pointerdown",e=>{if(!song||e.button>0)return;holdStop();stepTempo(d);
+for(const[id,d]of[["tdn",-1],["tup",1]]){const b=$(id);let byPointer=false; // the click after a pointer press must not step again
+  b.addEventListener("pointerdown",e=>{if(!song||e.button>0)return;byPointer=true;holdStop();stepTempo(d);
     hold=setTimeout(function rep(){stepTempo(d);hold=setTimeout(rep,TEMPO_REPEAT)},TEMPO_DELAY)});
   for(const ev of["pointerup","pointercancel","pointerleave"])b.addEventListener(ev,holdStop);
-  b.addEventListener("click",e=>{if(e.detail===0&&song){stepTempo(d);applyTempo()}}); // keyboard (Enter/Space)
+  b.addEventListener("keydown",()=>{byPointer=false});
+  b.addEventListener("click",()=>{if(byPointer){byPointer=false;return}if(song){stepTempo(d);applyTempo()}}); // keyboard (Enter/Space)
   b.addEventListener("contextmenu",e=>e.preventDefault()); // no long-press menu
 }
 $("bpm").onclick=()=>{if(!song)return;bpm=origBpm();tempoLabel();applyTempo()};
 
 // ---------- Info window ----------
 const about=$("about");
-$("infob").onclick=()=>{if(about.showModal)about.showModal();else about.setAttribute("open","")};
+$("infob").onclick=()=>{if(about.showModal)about.showModal();else about.setAttribute("open","");about.focus()};
 about.addEventListener("click",e=>{if(e.target===about)about.close()}); // tap outside closes
 // ---------- Timeline: tap to jump, or drag the knob (or anywhere on the bar) ----------
 // Playback pauses while dragging and resumes on release (unless released at the very end).
@@ -482,7 +522,7 @@ bar.addEventListener("pointerdown",e=>{if(!song||e.button>0)return;bar.setPointe
 bar.addEventListener("pointermove",e=>{if(!scrub||e.pointerId!==scrub.id)return;offset=barPos(e);draw()});
 function endScrub(e){if(!scrub||e.pointerId!==scrub.id)return;const was=scrub.was;scrub=null;bar.classList.remove("drag");
   if(was&&offset<song.duration-0.05)play(false)}
-bar.addEventListener("pointerup",endScrub);bar.addEventListener("pointercancel",endScrub);
+for(const ev of["pointerup","pointercancel","lostpointercapture"])bar.addEventListener(ev,endScrub);
 window.addEventListener("resize",()=>{measure();draw()});
 
 // ---------- Drag the roll to move through the song (mouse or finger) ----------
@@ -501,7 +541,7 @@ cv.addEventListener("pointermove",e=>{
   offset=Math.min(song.duration,Math.max(0,drag.t0-(e.clientX-drag.x)/px));draw();
 });
 function endDrag(e){if(!drag||e.pointerId!==drag.id)return;const d=drag;drag=null;rollEl.classList.remove("scrub");if(d.moved&&d.was)play(false)}
-cv.addEventListener("pointerup",endDrag);cv.addEventListener("pointercancel",endDrag);
+for(const ev of["pointerup","pointercancel","lostpointercapture"])cv.addEventListener(ev,endDrag);
 
 // ---------- Drop a .mid file on the roll to open it ----------
 let dropDepth=0;
@@ -512,10 +552,69 @@ rollEl.addEventListener("dragleave",()=>{if(--dropDepth<=0){dropDepth=0;rollEl.c
 rollEl.addEventListener("drop",e=>{e.preventDefault();dropDepth=0;rollEl.classList.remove("drop");
   const f=e.dataTransfer&&e.dataTransfer.files[0];if(!f)return;
   if(!/\.midi?$/i.test(f.name)&&!/midi/i.test(f.type)){$("info").textContent="Not a MIDI file: "+f.name;return}
-  f.arrayBuffer().then(b=>load(b,f.name))});
+  openFile(f)});
 // a file dropped anywhere else must not replace the page
 window.addEventListener("dragover",e=>{if(!rollEl.contains(e.target)){e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect="none"}});
 window.addEventListener("drop",e=>{if(!rollEl.contains(e.target))e.preventDefault()});
+// ---------- Device check: open the page with ?debug, tap ⓘ, then "Run check" ----------
+// A self-test for real phones and browsers that can't be tested automatically (above all iPhone Safari).
+// It lists what the browser reports, measures the audio clock, and plays middle C on every instrument and measures its pitch.
+const jsErrors=[]; // always collected, shown in the report
+addEventListener("error",e=>jsErrors.push((e.message||"error")+" @"+(e.lineno||"?")));
+addEventListener("unhandledrejection",e=>jsErrors.push("rejection: "+(e.reason&&e.reason.message||e.reason)));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function deviceCheck(L){
+  const safe=p=>{const d=document.createElement("div");d.style.cssText="position:fixed;visibility:hidden;padding-top:env(safe-area-inset-"+p+")";
+    document.body.appendChild(d);const v=getComputedStyle(d).paddingTop;d.remove();return v};
+  const ms=v=>v==null?"?":Math.round(v*1000)+" ms",vv=window.visualViewport;
+  if(playing){offset=pos();halt();draw()}
+  L("build",BUILD);
+  L("browser",navigator.userAgent);
+  L("screen",screen.width+"x"+screen.height+" @"+devicePixelRatio+"x, window "+innerWidth+"x"+innerHeight+
+    (vv?", visual "+Math.round(vv.width)+"x"+Math.round(vv.height)+" zoom "+vv.scale.toFixed(2)+" top "+Math.round(vv.offsetTop):"")+", scrollY "+Math.round(scrollY));
+  L("safe area top/right/bottom/left",["top","right","bottom","left"].map(safe).join(" "));
+  L("input",(matchMedia("(pointer:fine)").matches?"fine":"coarse")+" pointer, "+(navigator.maxTouchPoints||0)+" touch points, pointer events "+!!window.PointerEvent);
+  L("features","AudioContext "+(window.AudioContext?"yes":window.webkitAudioContext?"prefixed":"NO")+", audioSession "+(navigator.audioSession?navigator.audioSession.type:"no")+
+    ", wakeLock "+!!navigator.wakeLock+", dialog "+!!window.HTMLDialogElement+", backdrop-filter "+(CSS.supports("backdrop-filter","blur(1px)")||CSS.supports("-webkit-backdrop-filter","blur(1px)")));
+  L("song",song?song.notes.length+" notes, "+laneChans().length+" lanes, "+song.groups.length+" voices, "+song.duration.toFixed(1)+" s":"none");
+  if(!audioReady()){L("audio","NOT AVAILABLE");return}
+  const s0=ctx.state,w0=performance.now();try{await ctx.resume()}catch(e){L("audio resume error",e.message)}
+  L("audio","state "+s0+" -> "+ctx.state+" in "+Math.round(performance.now()-w0)+" ms, "+ctx.sampleRate+" Hz, latency base "+ms(ctx.baseLatency)+" / output "+ms(ctx.outputLatency));
+  // audio clock against the wall clock (1.000 expected), the longest gap of a 25 ms timer, and the frame rate
+  const c0=ctx.currentTime,p0=performance.now();let gap=0,lt=p0,frames=0;
+  const iv=setInterval(()=>{const n=performance.now();gap=Math.max(gap,n-lt);lt=n},25);
+  const fr=()=>{frames++;if(performance.now()-p0<1000)requestAnimationFrame(fr)};requestAnimationFrame(fr);
+  await sleep(1000);clearInterval(iv);
+  L("clock",((ctx.currentTime-c0)/((performance.now()-p0)/1000)).toFixed(3)+" audio s per second, longest timer gap "+Math.round(gap)+" ms, "+frames+" frames/s");
+  try{const t=performance.now(),had=!!pianoBufs;await loadPiano();
+    L("piano samples",pianoBufs.length+" samples"+(had?" (already loaded)":" decoded in "+Math.round(performance.now()-t)+" ms")+", "+pianoBufs[0].buf.sampleRate+" Hz, "+
+      pianoBufs[13].buf.duration.toFixed(2)+" s, start offsets "+pianoBufs.slice(12,15).map(b=>Math.round(b.off*1000)).join("/")+" ms")}
+  catch(e){L("piano samples","FAILED: "+(e&&e.message||e))}
+  // middle C on every instrument: measured pitch (strongest peak in 200-350 Hz) and level
+  const an=ctx.createAnalyser();an.fftSize=8192;an.smoothingTimeConstant=0;const tap=ctx.createGain();tap.connect(an);tap.connect(master);
+  const keep=inst,hz=ctx.sampleRate/an.fftSize;
+  for(const name of Object.keys(VOICES)){
+    if(name==="piano"&&!pianoBufs)continue;
+    inst=name;const t=ctx.currentTime+0.05;voice({n:60,v:100},t,t+0.6,tap);inst=keep;await sleep(450);
+    const f=new Float32Array(an.frequencyBinCount);an.getFloatFrequencyData(f);
+    let k=Math.ceil(200/hz);for(let i=k;i*hz<=350;i++)if(f[i]>f[k])k=i;
+    const a=f[k-1],b=f[k],c=f[k+1],d=(a-c)/(2*(a-2*b+c)||1);
+    const tb=new Float32Array(2048);an.getFloatTimeDomainData(tb);let q=0;for(const x of tb)q+=x*x;
+    L(name,((k+d)*hz).toFixed(1)+" Hz (261.6 expected), level "+Math.sqrt(q/tb.length).toFixed(3));await sleep(500)}
+  tap.disconnect();
+  L("audio state at the end",ctx.state);
+  L("errors",jsErrors.length?jsErrors.join(" | "):"none");
+}
+if(/[?&#]debug\b/.test(location.search+location.hash)){
+  const box=document.createElement("div");box.className="dbg";
+  box.innerHTML='<h3>Device check</h3><p>Plays a few short test notes and lists what this browser reports. It takes about 6 seconds.</p><button id="dbgrun">Run check</button><button id="dbgcopy">Copy</button><pre id="dbgout"></pre>';
+  about.querySelector(".db").appendChild(box);
+  const out=$("dbgout");let busy=false;
+  $("dbgrun").onclick=async()=>{if(busy)return;busy=true;out.textContent="";
+    try{await deviceCheck((k,v)=>{out.textContent+=k+": "+v+"\n"})}catch(e){out.textContent+="CHECK FAILED: "+(e&&e.message||e)+"\n"}
+    out.textContent+="done\n";busy=false};
+  $("dbgcopy").onclick=()=>{try{navigator.clipboard.writeText(out.textContent)}catch(e){}};
+}
 if(EMBED){const raw=atob(EMBED),u=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)u[i]=raw.charCodeAt(i);load(u.buffer,EMBED_NAME)}
 else{$("info").textContent="Open a .mid file to start.";setReady(false);draw()}
 </script>

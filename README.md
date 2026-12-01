@@ -14,13 +14,22 @@ Everything runs in the browser. Nothing is uploaded, and the page makes no netwo
 - **Tempo:** the file's original tempo is shown at the top (e.g. "96 BPM"). **−** and **+** change the tempo by 1 BPM; hold them to keep changing it (8 steps a second). Tap the number to go back to the original. The range is half to 1.5 times the original.
 - **Also:** metronome, one-bar count-in, and synth, piano, organ and choir sounds.
 - **Help:** the **ⓘ** button (top right) explains the controls and holds the piano credit.
+- **While playing:** the screen stays on. If the sound gets interrupted (a call, locking the phone, switching apps), the player pauses where it was, and **Play** carries on from there.
+
+## Something not working on your device?
+
+Open the page with `?debug` at the end of the address (https://leomuiste.github.io/midi-player/?debug), tap **ⓘ**, scroll down and tap **Run check**. It plays a few short test notes and lists what your browser reports (browser, screen, audio clock, the measured pitch of every instrument, errors). **Copy** puts the report on the clipboard so it can be sent along with a description of the problem.
 
 ## Build and test
 
 ```
 python build.py --no-song            # -> dist/index.html (no built-in song)
-python tests/ui_smoke.py             # headless browser checks; needs: pip install playwright && playwright install chromium
+pip install playwright && playwright install chromium firefox webkit
+python tests/ui_smoke.py             # one engine and device: BROWSER=chromium|firefox|webkit  PROFILE=phone|small|android|tablet|landscape|desktop
+python tests/run_matrix.py           # every engine on every device profile, with a summary table
 ```
+
+The tests check layout, every control, drag and drop, touch and keyboard input, and the actual sound: signal level and measured pitch of all four instruments. Playwright's WebKit (Safari's engine) has no Web Audio on Windows, so sound is tested there only on macOS and Linux; the manual **Browser tests** workflow (`.github/workflows/tests.yml`) runs the suite on macOS WebKit.
 
 Pushing to `main` builds the page and deploys it to GitHub Pages (`.github/workflows/pages.yml`).
 
