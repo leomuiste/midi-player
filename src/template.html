@@ -580,6 +580,9 @@ async function deviceCheck(L){
   if(!audioReady()){L("audio","NOT AVAILABLE");return}
   const s0=ctx.state,w0=performance.now();try{await ctx.resume()}catch(e){L("audio resume error",e.message)}
   L("audio","state "+s0+" -> "+ctx.state+" in "+Math.round(performance.now()-w0)+" ms, "+ctx.sampleRate+" Hz, latency base "+ms(ctx.baseLatency)+" / output "+ms(ctx.outputLatency));
+  // a context can say "running" a while before its clock moves (seen: Linux WebKit, about 0.4 s): wait for the first movement, so the rate is measured on a moving clock
+  const cs=ctx.currentTime;while(ctx.currentTime===cs&&performance.now()-w0<3000)await sleep(10);
+  L("clock start",ctx.currentTime===cs?"NOT MOVING after 3 s":"moving "+Math.round(performance.now()-w0)+" ms after resume");
   // audio clock against the wall clock (1.000 expected), the longest gap of a 25 ms timer, and the frame rate
   const c0=ctx.currentTime,p0=performance.now();let gap=0,lt=p0,frames=0;
   const iv=setInterval(()=>{const n=performance.now();gap=Math.max(gap,n-lt);lt=n},25);
