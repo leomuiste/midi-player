@@ -27,6 +27,7 @@ python build.py --no-song            # -> dist/index.html (no built-in song)
 pip install playwright && playwright install chromium firefox webkit
 python tests/ui_smoke.py             # one engine and device: BROWSER=chromium|firefox|webkit  PROFILE=phone|small|android|tablet|landscape|desktop
 python tests/run_matrix.py           # every engine on every device profile, with a summary table
+python tests/stress_play.py          # press Play/Stop over and over in three windows and count page crashes (BROWSER, STRESS_SECONDS, STRESS_MODE)
 ```
 
 The tests check layout, every control, drag and drop, touch and keyboard input, and the actual sound: signal level and measured pitch of all four instruments. Playwright's WebKit (Safari's engine) has no Web Audio on Windows, so sound is tested there only on macOS and Linux; the manual **Browser tests** workflow (`.github/workflows/tests.yml`) runs the suite on macOS WebKit.
