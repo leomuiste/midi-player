@@ -1,0 +1,61 @@
+name: Play/stop stress test
+
+# Manual only (`gh workflow run stress.yml`, optionally `-f seconds=600 -f engine=webkit`).
+# Presses Play and Stop a few hundred times in three browser windows at once and counts page crashes (tests/stress_play.py).
+# Crash reports of the browser (macOS) and its error output are uploaded with the log.
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: How long to run, in seconds
+        default: "300"
+      engine:
+        description: chromium, firefox or webkit
+        default: webkit
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      BROWSER: ${{ inputs.engine }}
+      STRESS_SECONDS: ${{ inputs.seconds }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps ${{ inputs.engine }}
+      # Firefox doesn't start Web Audio on a machine with no sound device (Chromium and WebKit fall back to a silent one)
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=ci
+          pactl set-default-sink ci
+      - run: python build.py --no-song
+      - name: Stress test
+        run: |
+          set -o pipefail
+          DEBUG=pw:browser python tests/stress_play.py 2> tests/out_stress_browser.txt | tee tests/out_stress.log
+      - if: always() && runner.os == 'macOS'
+        name: Collect crash reports
+        run: |
+          sleep 45
+          mkdir -p tests/out_crash
+          cp -R ~/Library/Logs/DiagnosticReports/. tests/out_crash/ 2>/dev/null || true
+          ls -la tests/out_crash
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stress-output-${{ matrix.os }}
+          path: |
+            tests/out_stress*
+            tests/out_crash
