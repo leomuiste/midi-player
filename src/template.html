@@ -580,15 +580,20 @@ async function deviceCheck(L){
   if(!audioReady()){L("audio","NOT AVAILABLE");return}
   const s0=ctx.state,w0=performance.now();try{await ctx.resume()}catch(e){L("audio resume error",e.message)}
   L("audio","state "+s0+" -> "+ctx.state+" in "+Math.round(performance.now()-w0)+" ms, "+ctx.sampleRate+" Hz, latency base "+ms(ctx.baseLatency)+" / output "+ms(ctx.outputLatency));
-  // a context can say "running" a while before its clock moves (seen: Linux WebKit, about 0.4 s): wait for the first movement, so the rate is measured on a moving clock
-  const cs=ctx.currentTime;while(ctx.currentTime===cs&&performance.now()-w0<3000)await sleep(10);
-  L("clock start",ctx.currentTime===cs?"NOT MOVING after 3 s":"moving "+Math.round(performance.now()-w0)+" ms after resume");
-  // audio clock against the wall clock (1.000 expected), the longest gap of a 25 ms timer, and the frame rate
+  // A context can say "running" before its clock runs steadily (seen in Linux WebKit: the rate over the first second read 0.62).
+  // So: note when the clock first moves, let it settle for 0.5 s, then measure its rate against the wall clock (1.000 expected).
+  // Also reported: the longest time the clock stood still after its first movement (a dropout), the longest gap of a 25 ms timer, the frame rate.
+  let cl=ctx.currentTime,clT=w0,first=-1,stall=0;
+  const cw=setInterval(()=>{const n=performance.now(),c=ctx.currentTime;
+    if(c!==cl){if(first<0)first=n-w0;cl=c;clT=n}else if(first>=0)stall=Math.max(stall,n-clT)},5);
+  while(first<0&&performance.now()-w0<3000)await sleep(10);
+  L("clock start",first<0?"NOT MOVING after 3 s":"moving "+Math.round(first)+" ms after resume");
+  await sleep(500);
   const c0=ctx.currentTime,p0=performance.now();let gap=0,lt=p0,frames=0;
   const iv=setInterval(()=>{const n=performance.now();gap=Math.max(gap,n-lt);lt=n},25);
   const fr=()=>{frames++;if(performance.now()-p0<1000)requestAnimationFrame(fr)};requestAnimationFrame(fr);
-  await sleep(1000);clearInterval(iv);
-  L("clock",((ctx.currentTime-c0)/((performance.now()-p0)/1000)).toFixed(3)+" audio s per second, longest timer gap "+Math.round(gap)+" ms, "+frames+" frames/s");
+  await sleep(1000);clearInterval(iv);clearInterval(cw);
+  L("clock",((ctx.currentTime-c0)/((performance.now()-p0)/1000)).toFixed(3)+" audio s per second, longest standstill "+Math.round(stall)+" ms, longest timer gap "+Math.round(gap)+" ms, "+frames+" frames/s");
   try{const t=performance.now(),had=!!pianoBufs;await loadPiano();
     L("piano samples",pianoBufs.length+" samples"+(had?" (already loaded)":" decoded in "+Math.round(performance.now()-t)+" ms")+", "+pianoBufs[0].buf.sampleRate+" Hz, "+
       pianoBufs[13].buf.duration.toFixed(2)+" s, start offsets "+pianoBufs.slice(12,15).map(b=>Math.round(b.off*1000)).join("/")+" ms")}

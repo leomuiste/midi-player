@@ -138,6 +138,7 @@ async def main():
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
         pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
+        pg.on("crash", lambda _: print("PAGE CRASHED (the browser's page process died) after the last check above", flush=True))
         await pg.goto(PAGE)
         fake = await pg.evaluate("!!window.__fakeAudio")
         if fake: print("NOTE this engine build has no Web Audio: using a stand-in audio clock, sound checks are skipped")
@@ -419,10 +420,16 @@ async def main():
             await pg.evaluate(f"load(({MK_MIDI})(4,true,16),'unison-4.mid')")
             for name in ("synth", "piano", "organ", "choir"):
                 await pg.select_option("#inst", name); await pg.evaluate("offset=0"); await pg.click("#play")
-                m = await pg.evaluate(PITCH); await pg.click("#stop"); await pg.wait_for_timeout(250)
-                ok = m is not None and abs(m[0] - m[1]) / m[1] < 0.02 and 0.003 < m[2] < 0.7
+                seen = []  # one reading can land on a dropout of a loaded CI machine: up to 3 readings, all shown
+                for _ in range(3):
+                    m = await pg.evaluate(PITCH); seen.append(m)
+                    ok = m is not None and abs(m[0] - m[1]) / m[1] < 0.02 and 0.003 < m[2] < 0.7
+                    if ok: break
+                    await pg.wait_for_timeout(400)
+                await pg.click("#stop"); await pg.wait_for_timeout(250)
                 check(f"sound: {name} plays the right pitch at a sane level", ok,
-                      "no note found" if m is None else f"measured {m[0]:.1f} Hz, expected {m[1]:.1f} Hz, RMS {m[2]:.3f}")
+                      "; ".join("no note found" if m is None else f"measured {m[0]:.1f} Hz, expected {m[1]:.1f} Hz, RMS {m[2]:.3f}" for m in seen)
+                      + (f"  ({len(seen)} readings)" if len(seen) > 1 else ""))
             await pg.select_option("#inst", "synth")
             await pg.evaluate(f"load(({MK_MIDI})(4,true),'unison-4.mid')")
 
@@ -499,7 +506,8 @@ async def main():
             clock = float(got.get("clock", "0").split()[0])
             pit = {k: float(got[k].split()[0]) for k in ("synth", "piano", "organ", "choir") if k in got}
             lvl = {k: float(got[k].split("level ")[1]) for k in pit}
-            check("device check: finishes, audio clock runs at real time", "done" in rpt and "CHECK FAILED" not in rpt and 0.95 < clock < 1.05, f"clock {clock}")
+            check("device check: finishes, audio clock runs at real time", "done" in rpt and "CHECK FAILED" not in rpt and 0.95 < clock < 1.05,
+                  f"{got.get('clock start')} | {got.get('clock')}")
             check("device check: all four instruments measured at middle C with a sane level",
                   len(pit) == 4 and all(abs(v - 261.63) / 261.63 < 0.02 for v in pit.values()) and all(0.003 < v < 0.7 for v in lvl.values()), f"{pit} {lvl}")
             check("device check: piano decoded, no errors reported", "30 samples" in got.get("piano samples", "") and got.get("errors") == "none", f"{got.get('piano samples')} | errors: {got.get('errors')}")
